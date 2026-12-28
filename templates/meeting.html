@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AllMeet - 모임 조율</title>
+  <link rel="stylesheet" href="/static/css/style.css?v={{ cache_buster }}">
+  <!-- 공식 카카오 JS SDK (v2.7.2) -->
+  <script src="https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js"></script>
+  <script>
+    window.KAKAO_JAVASCRIPT_KEY = "{{ kakao_javascript_key or 'a1ffa2aafb1dd80f46a04354e8209954' }}";
+    window.KAKAO_TEMPLATE_ID = {{ kakao_template_id or 1678755 }};
+    window.MOBILE_BASE_URL = "{{ mobile_base_url }}";
+    window.LOCAL_IP = "{{ local_ip }}";
+    if (window.Kakao && window.KAKAO_JAVASCRIPT_KEY && !window.Kakao.isInitialized()) {
+      try {
+        window.Kakao.init(window.KAKAO_JAVASCRIPT_KEY);
+      } catch (e) {
+        console.warn('Kakao JS SDK init notice:', e);
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-container" id="app">
+    <!-- 헤더 -->
+    <header class="app-header">
+      <div class="header-top-row" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <a href="/" class="header-brand-link" title="새 모임 생성 페이지로 이동">Allmeet</a>
+          <a href="/" class="header-home-btn" title="홈으로 이동" aria-label="홈으로 이동">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.2L12 3l9 7.2v9.3a1.5 1.5 0 0 1-1.5 1.5h-4.5a1 1 0 0 1-1-1v-4a1.5 1.5 0 0 0-1.5-1.5h-1a1.5 1.5 0 0 0-1.5 1.5v4a1 1 0 0 1-1 1H4.5A1.5 1.5 0 0 1 3 19.5v-9.3z"></path>
+            </svg>
+          </a>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <!-- 오른쪽 위 컴팩트 주최자 / 참여자 뷰 전환 버튼 -->
+          <div id="roleCompactSwitcher" class="role-compact-switcher" style="display: inline-flex; align-items: center; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 16px; padding: 2px; font-size: 0.75rem; font-weight: 700; height: 30px; box-sizing: border-box;">
+            <button type="button" id="roleCompactHostBtn" style="padding: 3px 10px; border-radius: 13px; border: none; cursor: pointer; transition: all 0.15s; background: #4F46E5; color: white; font-weight: 700; font-size: 0.75rem; font-family: inherit;">주최자</button>
+            <button type="button" id="roleCompactGuestBtn" style="padding: 3px 10px; border-radius: 13px; border: none; cursor: pointer; transition: all 0.15s; background: transparent; color: #64748B; font-weight: 700; font-size: 0.75rem; font-family: inherit;">참여자</button>
+          </div>
+          <div id="roleBadgeContainer" class="header-role-wrap"></div>
+        </div>
+      </div>
+      <div class="header-bottom-row">
+        <div class="header-title-wrap">
+          <h1 id="meetingTitle" class="header-meeting-title" title="클릭하여 모임 이름 변경" style="cursor: pointer;">AllMeet</h1>
+        </div>
+        <div id="meetingTimeWrap" class="header-time-wrap" title="클릭하여 일시 변경" style="cursor: pointer;">
+          <span id="meetingTimeSub" class="header-time-text">📅 일시: 미정</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- S-02 오류 상태 (PRD STEP 4: 반투명 음영 오버레이, 느낌표 경고, 주황색 재시도 버튼) -->
+      <div id="errorState" class="card" style="display: none; border-color: #F97316; background: #FFF7ED; text-align: center; padding: 24px 16px;">
+        <div style="font-size: 2.5rem; margin-bottom: 8px;">⚠️</div>
+        <p style="color: #C2410C; font-weight: 700; margin-bottom: 8px; font-size: 0.95rem;">
+          지도 데이터를 정상적으로 불러오지 못했습니다.
+        </p>
+        <p style="font-size: 0.82rem; color: #9A3412; margin-bottom: 14px;">
+          네트워크 연결 상태를 확인하고 아래 버튼을 눌러 다시 시도해 주세요.
+        </p>
+        <button id="retryBtn" class="btn btn-sm" style="background-color: #EA580C; color: white; margin: 0 auto; font-weight: 700; padding: 6px 18px;">
+          다시 시도하기
+        </button>
+      </div>
+
+      <!-- 정상 컨텐츠 영역 -->
+      <div id="mainContent" style="display: none; flex-direction: column; gap: 16px;">
+
+        <!-- 모임 주최자 / 참여자 역할 분리 탭 스위처 (우측 상단 컴팩트 스위처로 대체 연동) -->
+        <div class="role-view-switcher" style="display: none;">
+          <button type="button" id="roleTabHostBtn" class="role-view-tab active">
+            주최자 관리
+          </button>
+          <button type="button" id="roleTabGuestBtn" class="role-view-tab">
+            참여자 보기
+          </button>
+        </div>
+
+        <!-- 참여자 시점 미리보기 모드 배너 (주최자가 참여자 탭 선택 시) -->
+        <div id="guestPreviewBanner" style="display: none; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 8px; padding: 10px 12px; font-size: 0.84rem; color: #1E40AF; justify-content: space-between; align-items: center; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span><strong>참여자 시점</strong>으로 확인 중입니다. 관리 버튼이 숨겨집니다.</span>
+          </div>
+          <button type="button" id="returnToHostViewBtn" class="btn btn-sm btn-primary" style="padding: 4px 10px; font-size: 0.78rem; white-space: nowrap;">
+            주최자 모드로 복귀
+          </button>
+        </div>
+
+
+        <!-- 상단 탭 스위처: [일정 조율] [장소 추천] [후보 장소 & 투표] [시간표 확정] -->
+        <div class="view-mode-tabs" role="tablist">
+          <button type="button" id="tabBtnSchedule" class="view-mode-tab" role="tab" aria-selected="false" title="모임 일시 투표 및 조율" style="display: none;">
+            <span class="tab-icon">📅</span>
+            <span class="tab-title-text">일정 조율</span>
+            <span id="tabScheduleBadge" class="tab-badge" style="display: none;">투표</span>
+          </button>
+
+          <button type="button" id="tabBtnRecommend" class="view-mode-tab active" role="tab" aria-selected="true" title="가고 싶은 후보 장소 추천">
+            <span class="tab-icon">➕</span>
+            <span class="tab-title-text">장소 추천</span>
+          </button>
+
+          <button type="button" id="tabBtnPlaces" class="view-mode-tab" role="tab" aria-selected="false" title="후보 장소 확인 및 투표">
+            <span class="tab-icon">🗺️</span>
+            <span class="tab-title-text">후보 & 투표</span>
+            <span id="tabPlacesCountBadge" class="tab-badge">0</span>
+          </button>
+
+          <button type="button" id="tabBtnTimetable" class="view-mode-tab" role="tab" aria-selected="false" title="최종 모임 시간표 확정">
+            <span class="tab-icon">⭐</span>
+            <span class="tab-title-text">시간표 확정</span>
+            <span id="tabTimetableBadge" class="tab-badge" style="display: none;">확정</span>
+          </button>
+        </div>
+
+        <!-- 화면 0: 일정 조율 & 투표 영역 (날짜 미정 모임용) -->
+        <div id="viewSectionSchedule" style="display: none; flex-direction: column; gap: 16px;">
+          
+          <!-- 상단 배너: 일정 조율 상태 & 안내 (토스/배민 미니멀 카드 스타일) -->
+          <div class="card" style="padding: 16px 18px; background: #FFFFFF; border: 1px solid #F1F5F9; border-radius: 18px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="width: 34px; height: 34px; border-radius: 10px; background: #EEF2FF; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0;">📅</div>
+                <span style="font-weight: 800; font-size: 1.02rem; color: #191F28; letter-spacing: -0.02em;">모임 일정 조율</span>
+                <span id="scheduleStatusBadge" style="font-size: 0.72rem; font-weight: 800; padding: 3px 9px; border-radius: 12px; background: #4F46E5; color: #FFFFFF;">투표 진행 중</span>
+              </div>
+              <span id="scheduleParticipantCountBadge" style="font-size: 0.75rem; font-weight: 700; color: #475569; background: #F1F5F9; padding: 3px 10px; border-radius: 12px;">참여 0명</span>
+            </div>
+            <p id="scheduleBannerDesc" style="font-size: 0.82rem; color: #64748B; margin: 0 0 4px 0; line-height: 1.55; word-break: keep-all;">
+              가능한 시간대를 터치하여 선택 후 제출해 주세요.<br>모두의 시간이 실시간으로 모여 최적의 일시를 찾아드립니다!
+            </p>
+            <div id="scheduleConfirmedBox" style="display: none; background: #F0FDF4; border: 1.5px solid #86EFAC; border-radius: 12px; padding: 12px 14px; margin-top: 10px;">
+              <div>
+                <div style="font-size: 0.78rem; font-weight: 700; color: #047857; margin-bottom: 2px;">최종 확정된 모임 일시:</div>
+                <div id="scheduleConfirmedText" style="font-size: 1.05rem; font-weight: 800; color: #065F46;">2026.03.21(토) 18:00 ~ 21:00</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 스마트 최적 일시 추천 카드 (Top 3) -->
+          <div class="card" style="padding: 18px 18px 16px 18px; border-radius: 18px; border: 1px solid #F1F5F9; background: #FFFFFF; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <div style="display: flex; align-items: center; gap: 7px;">
+                <span style="font-size: 1.1rem;">🏆</span>
+                <span style="font-weight: 800; font-size: 0.98rem; color: #191F28; letter-spacing: -0.01em;">최적 모임 시간 추천 (Top 3)</span>
+              </div>
+            </div>
+            <div id="scheduleRecommendationsList" style="display: flex; flex-direction: column; gap: 10px;">
+              <!-- JS로 추천 카드 렌더링 -->
+              <div style="text-align: center; padding: 22px 12px; color: #94A3B8; font-size: 0.82rem; background: #F8FAFC; border-radius: 12px;">
+                아직 투표한 참여자가 없습니다.<br>아래에서 가능한 시간을 먼저 선택해 보세요!
+              </div>
+            </div>
+            
+            <!-- 주최자 수동 직접 확정 아코디언/버튼 & 확정 취소 버튼 -->
+            <div id="hostDirectConfirmWrap" style="display: none; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #E2E8F0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <span style="font-size: 0.78rem; font-weight: 700; color: #64748B;">원하는 다른 일시로 직접 확정하시겠습니까?</span>
+                  <button type="button" id="cancelScheduleConfirmBtn" style="display: none; background: #FFF1F2; color: #E11D48; border: 1px solid #FECDD3; border-radius: 8px; padding: 3px 8px; font-size: 0.72rem; font-weight: 700; cursor: pointer; white-space: nowrap;">
+                    ↩️ 확정 취소
+                  </button>
+                </div>
+                <button type="button" id="toggleDirectConfirmBtn" style="font-size: 0.75rem; font-weight: 700; color: #4F46E5; background: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 8px; padding: 3px 10px; cursor: pointer; transition: all 0.15s ease;">
+                  ✏️ 직접 입력 확정
+                </button>
+              </div>
+              <div id="hostDirectConfirmForm" style="display: none; margin-top: 10px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px;">
+                <input type="text" id="directConfirmInput" placeholder="예: 2026.03.21(토) 18:00 ~ 21:00" style="width: 100%; border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 8px; box-sizing: border-box; background: #FFFFFF;">
+                <button type="button" id="submitDirectConfirmBtn" class="btn btn-sm" style="width: 100%; height: 40px; background: #4F46E5; color: #FFFFFF; font-weight: 800; border: none; border-radius: 8px; box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25); cursor: pointer;">
+                  이 일시로 최종 확정하기
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 실시간 응답 현황 히트맵 & 참여자 가용 시간 매트릭스 그리드 -->
+          <div class="card" style="padding: 18px 18px 16px 18px; border-radius: 18px; border: 1px solid #F1F5F9; background: #FFFFFF; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);">
+            <!-- 모드 탭: [내 가능 시간 입력] vs [전체 응답 히트맵] vs [체크 가능 일정 설정(주최자)] -->
+            <div id="scheduleSubTabsContainer" style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #F2F4F6; padding: 4px; border-radius: 12px; margin-bottom: 14px;">
+              <button type="button" id="scheduleSubTabInputBtn" class="schedule-subtab active" style="padding: 9px; font-size: 0.82rem; font-weight: 800; border-radius: 9px; border: none; cursor: pointer; background: #FFFFFF; color: #191F28; box-shadow: 0 2px 8px rgba(0,0,0,0.06); transition: all 0.15s ease;">
+                ✏️ 내 가능 시간 선택
+              </button>
+              <button type="button" id="scheduleSubTabHeatmapBtn" class="schedule-subtab" style="padding: 9px; font-size: 0.82rem; font-weight: 700; border-radius: 9px; border: none; cursor: pointer; background: transparent; color: #8B95A1; transition: all 0.15s ease;">
+                🔥 전체 응답 현황
+              </button>
+              <button type="button" id="scheduleSubTabConfigBtn" class="schedule-subtab" style="display: none; padding: 9px; font-size: 0.82rem; font-weight: 700; border-radius: 9px; border: none; cursor: pointer; background: transparent; color: #8B95A1; transition: all 0.15s ease;">
+                ⚙️ 체크 가능 일정
+              </button>
+            </div>
+
+            <!-- 서브뷰 A: 내 가능 시간 입력 모드 -->
+            <div id="scheduleInputSubView">
+              <!-- 닉네임 & PIN 입력란 제거: 앞에서 입력된 닉네임으로 자동 투표 -->
+              <input type="hidden" id="scheduleNicknameInput">
+              <input type="hidden" id="schedulePinInput">
+              <div id="scheduleVoterBar" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding: 8px 12px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px;">
+                <div style="font-size: 0.78rem; font-weight: 700; color: #475569; display: flex; align-items: center; gap: 6px;">
+                  <span>👤 투표 참여자:</span>
+                  <span id="scheduleActiveVoterName" style="color: #4F46E5; font-weight: 800;">-</span>
+                </div>
+                <span id="scheduleMemberBadge" style="display: none; font-size: 0.68rem; font-weight: 700; color: #047857; background: #D1FAE5; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 12px;">회원 인증됨</span>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span style="font-size: 0.78rem; font-weight: 700; color: #475569;">가능한 시간 칸을 터치하세요:</span>
+                <span id="mySelectedSlotsCountBadge" style="font-size: 0.74rem; font-weight: 800; color: #4F46E5; background: #EEF2FF; padding: 2px 9px; border-radius: 12px; border: 1px solid #C7D2FE;">0개 선택됨</span>
+              </div>
+
+              <!-- 날짜 X 시간 매트릭스 그리드 컨테이너 -->
+              <div id="scheduleMatrixGridWrapper" style="overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 14px; border: 1px solid #E2E8F0; border-radius: 10px;">
+                <!-- JS로 동적 테이블/그리드 생성 -->
+              </div>
+
+              <!-- 일정 제출 버튼 (토스/배민 풀와이드 액션 CTA) -->
+              <button type="button" id="submitScheduleResponseBtn" class="btn btn-primary" style="width: 100%; height: 48px; font-size: 0.94rem; font-weight: 800; border-radius: 12px; background: #4F46E5; border: none; color: #FFFFFF; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.28); cursor: pointer; transition: all 0.15s ease;">
+                내 일정 투표 제출 / 수정하기
+              </button>
+            </div>
+
+            <!-- 서브뷰 B: 전체 응답 히트맵 모드 -->
+            <div id="scheduleHeatmapSubView" style="display: none;">
+              <!-- 히트맵 범례 (Legend) -->
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding: 6px 8px; background: #F8FAFC; border-radius: 6px; font-size: 0.72rem; color: #64748B;">
+                <span>색상 밀도:</span>
+                <div style="display: flex; align-items: center; gap: 4px;">
+                  <span style="display: inline-block; width: 14px; height: 14px; background: #F1F5F9; border-radius: 3px; border: 1px solid #CBD5E1;" title="0명"></span>
+                  <span>0명</span>
+                  <span style="display: inline-block; width: 14px; height: 14px; background: #DDD6FE; border-radius: 3px;" title="일부"></span>
+                  <span style="display: inline-block; width: 14px; height: 14px; background: #818CF8; border-radius: 3px;" title="과반수"></span>
+                  <span style="display: inline-block; width: 14px; height: 14px; background: #4F46E5; border-radius: 3px;" title="전원"></span>
+                  <span>최다</span>
+                </div>
+              </div>
+
+              <!-- 히트맵 그리드 -->
+              <div id="scheduleHeatmapGridWrapper" style="overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 12px; border: 1.5px solid var(--border); border-radius: 8px;">
+                <!-- JS로 히트맵 렌더링 -->
+              </div>
+
+              <!-- 슬롯 상세 참여자 명단 팝오버 / 카드 -->
+              <div id="heatmapSlotDetailBox" style="display: none; background: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 10px 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                  <span id="heatmapSlotDetailTime" style="font-size: 0.84rem; font-weight: 800; color: #1E293B;">3월 21일(토) 18:00</span>
+                  <span id="heatmapSlotDetailCount" style="font-size: 0.78rem; font-weight: 800; color: #4F46E5;">4/5명 가능</span>
+                </div>
+                <div style="margin-bottom: 4px;">
+                  <span style="font-size: 0.72rem; font-weight: 700; color: #059669;">가능 (O):</span>
+                  <span id="heatmapSlotAvailList" style="font-size: 0.78rem; color: #1E293B; margin-left: 4px;">-</span>
+                </div>
+                <div>
+                  <span style="font-size: 0.72rem; font-weight: 700; color: #DC2626;">불가 (X):</span>
+                  <span id="heatmapSlotUnavailList" style="font-size: 0.78rem; color: #64748B; margin-left: 4px;">-</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 서브뷰 C: 체크 가능 일정 설정 모드 (주최자 전용) -->
+            <div id="scheduleConfigSubView" style="display: none;">
+              <div style="background: #F8FAFC; border: 1.5px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1.5px solid var(--border); flex-wrap: wrap; gap: 6px;">
+                  <div style="font-size: 0.84rem; font-weight: 800; color: #1E293B; display: flex; align-items: center; gap: 6px;">
+                    <span>⚙️</span>
+                    <span>체크 가능 일정 설정</span>
+                    <span class="host-badge" style="font-size: 0.68rem; font-weight: 700; color: #047857; background: #D1FAE5; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 10px;">주최자 전용</span>
+                  </div>
+                  <span style="font-size: 0.72rem; color: #64748B;">참여자들이 투표할 날짜와 시간을 지정하세요.</span>
+                </div>
+
+                <!-- 1. 후보 날짜 선택 -->
+                <div style="margin-bottom: 14px;">
+                  <!-- 체크하는 방법 안내 1줄 (위의 선택된 후보 날짜 칩은 숨김 처리) -->
+                  <div style="font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                    <span>📅</span>
+                    <span>달력에서 날짜를 클릭하면 모임 후보 날짜로 선택/해제됩니다.</span>
+                  </div>
+                  
+                  <!-- 선택된 날짜 칩 목록 (JS 참조 유지용 숨김) -->
+                  <div id="configSelectedDatesChips" style="display: none;"></div>
+
+                  <!-- 미니 달력 -->
+                  <div style="background: #FFFFFF; border: 1.5px solid var(--border); border-radius: 8px; padding: 10px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                      <button type="button" id="configCalPrevMonthBtn" style="background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 5px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer; color: #475569; font-weight: 700;">◀</button>
+                      <span id="configCalMonthLabel" style="font-size: 0.84rem; font-weight: 800; color: #1E293B;">2026년 3월</span>
+                      <button type="button" id="configCalNextMonthBtn" style="background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 5px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer; color: #475569; font-weight: 700;">▶</button>
+                    </div>
+                    <!-- 요일 헤더 -->
+                    <div style="display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 0.72rem; font-weight: 800; color: #64748B; margin-bottom: 6px;">
+                      <span style="color: #EF4444;">일</span>
+                      <span>월</span>
+                      <span>화</span>
+                      <span>수</span>
+                      <span>목</span>
+                      <span>금</span>
+                      <span style="color: #3B82F6;">토</span>
+                    </div>
+                    <!-- 일자 그리드 -->
+                    <div id="configCalDaysGrid" style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center;">
+                      <!-- JS로 날짜 버튼 동적 생성 -->
+                    </div>
+                  </div>
+
+                  <!-- 선택된 날짜 개수 표시 바 -->
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 8px 12px; background: #FFFFFF; border: 1.5px solid var(--border); border-radius: 8px;">
+                    <span style="font-size: 0.78rem; font-weight: 700; color: #475569; display: flex; align-items: center; gap: 5px;">
+                      <span>📅</span>
+                      <span>선택된 후보 날짜:</span>
+                    </span>
+                    <span style="font-size: 0.82rem; font-weight: 800; color: #4F46E5; background: #EEF2FF; padding: 3px 12px; border-radius: 12px; border: 1px solid #C7D2FE;">
+                      <span id="configSelectedDatesCount">0</span>개 선택됨
+                    </span>
+                  </div>
+                </div>
+
+                <!-- 2. 시간 범위 및 단위 설정 -->
+                <div style="background: #FFFFFF; border: 1.5px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px;">
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                      <label for="configTimeStartSelect" style="display: block; font-size: 0.76rem; font-weight: 700; color: #475569; margin-bottom: 4px;">⏰ 시작 시간:</label>
+                      <select id="configTimeStartSelect" style="width: 100%; padding: 7px 8px; font-size: 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; background: #FFFFFF; color: #1E293B;">
+                        <!-- JS로 옵션 생성 -->
+                      </select>
+                    </div>
+                    <div>
+                      <label for="configTimeEndSelect" style="display: block; font-size: 0.76rem; font-weight: 700; color: #475569; margin-bottom: 4px;">⏰ 종료 시간:</label>
+                      <select id="configTimeEndSelect" style="width: 100%; padding: 7px 8px; font-size: 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; background: #FFFFFF; color: #1E293B;">
+                        <!-- JS로 옵션 생성 -->
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style="display: block; font-size: 0.76rem; font-weight: 700; color: #475569; margin-bottom: 6px;">⏱️ 시간 슬롯 단위:</label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                      <button type="button" id="configInterval60Btn" class="config-interval-btn active" style="padding: 7px; font-size: 0.78rem; font-weight: 800; border-radius: 6px; border: 1.5px solid #4F46E5; background: #EEF2FF; color: #4F46E5; cursor: pointer;">
+                        1시간 단위 (추천)
+                      </button>
+                      <button type="button" id="configInterval30Btn" class="config-interval-btn" style="padding: 7px; font-size: 0.78rem; font-weight: 800; border-radius: 6px; border: 1px solid #CBD5E1; background: #FFFFFF; color: #64748B; cursor: pointer;">
+                        30분 단위
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 3. 저장 및 적용 버튼 -->
+                <button type="button" id="saveDatePollConfigBtn" class="btn btn-primary" style="width: 100%; padding: 11px; font-size: 0.9rem; font-weight: 800; border-radius: 8px; background: #4F46E5; color: #FFFFFF; border: none; cursor: pointer; box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);">
+                  💾 체크 가능 일정 저장 및 적용하기
+                </button>
+              </div>
+            </div>
+
+            <!-- 참여자 응답 목록 현황 -->
+            <div style="margin-top: 16px; padding: 14px 16px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
+                <div style="font-size: 0.82rem; font-weight: 800; color: #1E293B; display: flex; align-items: center; gap: 6px;">
+                  <span>👥</span>
+                  <span>응답 완료 참여자</span>
+                  <span id="scheduleRespondentsCount" style="color: #4F46E5; background: #EEF2FF; padding: 2px 8px; border-radius: 10px; font-size: 0.74rem; font-weight: 800;">0명</span>
+                  <span id="scheduleRespondentsPercent" style="font-size: 0.72rem; font-weight: 800; color: #047857; background: #D1FAE5; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 10px;">0% 완료</span>
+                </div>
+                <span style="font-size: 0.7rem; color: #94A3B8; font-weight: 600;">실시간 자동 집계</span>
+              </div>
+              <div id="scheduleRespondentsList" style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <span style="font-size: 0.74rem; color: #94A3B8;">아직 응답한 참여자가 없습니다.</span>
+              </div>
+              <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed #E2E8F0; font-size: 0.72rem; color: #64748B; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <span>💡</span>
+                <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">실시간 투표 결과가 상단 '최적 모임 시간 추천'에 즉시 반영됩니다.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 하단 여백 및 다음 단계 친절 안내 -->
+          <div style="text-align: center; padding: 16px 12px 40px; color: #94A3B8; font-size: 0.78rem; line-height: 1.5;">
+            <div>일정 조율이 끝나면 상단 <strong>장소 추천</strong> 탭에서 후보지를 함께 모아보세요! ✨</div>
+          </div>
+        </div>
+
+        <!-- 화면 1: 가고 싶은 장소 추천하기 등록 폼 영역 -->
+        <div id="viewSectionRecommend" style="display: flex; flex-direction: column; gap: 16px;">
+
+          <!-- 초대 링크 & 단톡방 공유 바 (장소 추천 탭에서만 노출) -->
+          <div class="card" style="padding: 13px 15px; background-color: #FEFCE8; border: 1.5px solid #FDE047; box-shadow: 0 2px 8px rgba(254, 229, 0, 0.15);">
+            <div style="margin-bottom: 9px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="font-size: 0.88rem; font-weight: 800; color: #854D0E; display: flex; align-items: center; gap: 4px; white-space: nowrap; min-width: 0;">
+                  <span>💬 카카오톡 초대 & 링크 공유</span>
+                </div>
+                <div id="meetingPinBadge" style="display: none; background: white; border: 1px solid #FDE047; border-radius: 6px; padding: 3px 8px; font-size: 0.74rem; font-weight: 700; color: #854D0E; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0;">
+                  <span style="white-space: nowrap;">🔑 참여 PIN: <strong id="displayMeetingPinText" style="color: #854D0E;">1234</strong></span>
+                  <button type="button" id="changeMeetingPinBtn" style="background: #FEF08A; border: 1px solid #EAB308; border-radius: 4px; padding: 1px 6px; font-size: 0.7rem; font-weight: 700; color: #854D0E; cursor: pointer; line-height: 1.3; white-space: nowrap; transition: background 0.15s ease;" title="웹 참여 PIN 번호 변경">✏️ 변경</button>
+                </div>
+              </div>
+              <div style="font-size: 0.76rem; color: #A16207; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">친구들에게 초대장을 보내 후보지를 함께 모으고 투표해 보세요.</div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <button type="button" id="oneStopKakaoShareBtn" class="btn" style="width: 100%; font-weight: 800; padding: 11px; font-size: 0.92rem; display: flex; align-items: center; justify-content: center; gap: 8px; background: #FEE500; color: #191919; border: 1px solid #FEE500; border-radius: 10px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.08);">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="#191919">
+                  <path d="M12 3C6.48 3 2 6.58 2 11c0 2.84 1.86 5.34 4.67 6.72l-.99 3.66a.5.5 0 0 0 .73.55l4.37-2.88c.4.03.8.05 1.22.05 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/>
+                </svg>
+                <span>카카오톡으로 초대장 보내기</span>
+              </button>
+              <div style="display: flex; gap: 8px;">
+                <button id="copyShareBtn" class="btn btn-outline btn-sm" style="flex: 1; font-weight: 600; background: white; border-color: #CBD5E1;">
+                  🔗 모임 링크 복사
+                </button>
+                <button id="copyKakaoInviteBtn" class="btn btn-outline btn-sm" style="flex: 1; font-weight: 600; background: white; border-color: #CBD5E1;">
+                  📋 초대 문구 전체 복사
+                </button>
+              </div>
+            </div>
+          </div>
+
+        <!-- 후보 장소 등록 폼 -->
+        <div id="addPlaceCard" class="card">
+          <div class="card-title">
+            <span>➕ 가고 싶은 장소 추천하기</span>
+          </div>
+
+          <!-- 네이버 / 카카오 지도 링크 자동 입력 상자 -->
+          <div class="url-helper-box">
+            <div style="font-weight: 700; color: var(--text-main); margin-bottom: 4px; display: flex; align-items: center; gap: 4px;">
+              <span>⚡ 네이버/카카오 링크로 장소명 자동 입력</span>
+            </div>
+            <div style="display: flex; gap: 6px; margin-top: 6px;">
+              <input 
+                type="text" 
+                id="urlInput" 
+                class="input-text" 
+                placeholder="네이버 또는 카카오 지도 공유 링크 붙여넣기 (예: [네이버지도]... 포함 가능)"
+                style="padding: 8px 10px; font-size: 0.82rem;"
+              >
+              <button type="button" id="parseUrlBtn" class="btn btn-secondary btn-sm" style="white-space: nowrap;">
+                가져오기
+              </button>
+            </div>
+            <div id="urlStatusMsg" style="font-size: 0.75rem; margin-top: 4px; display: none;"></div>
+          </div>
+
+          <form id="addPlaceForm">
+            <!-- 장소 이름 (위치/주소란 삭제) -->
+            <div class="form-group">
+              <label class="form-label">장소 이름 *</label>
+              <input 
+                type="text" 
+                id="placeNameInput" 
+                class="input-text" 
+                placeholder="예: 땀땀 강남본점, 스타벅스 강남R점" 
+                maxlength="50"
+                required
+              >
+            </div>
+
+            <!-- 장소 유형 선택 및 추가 -->
+            <div class="form-group">
+              <label class="form-label">장소 유형(카테고리)</label>
+              <div style="display: flex; gap: 6px;">
+                <select id="categorySelect" class="select-input" style="flex: 1;">
+                  <!-- JS로 카테고리 옵션 채움 -->
+                </select>
+                <button type="button" id="toggleCustomCategoryBtn" class="btn btn-outline btn-sm" style="white-space: nowrap;">
+                  ➕ 직접 추가
+                </button>
+                <button type="button" id="manageCategoriesFromFormBtn" class="btn btn-outline btn-sm" style="white-space: nowrap;" title="유형 수정/삭제 관리">
+                  ⚙️ 유형 관리
+                </button>
+              </div>
+
+              <!-- 새 유형 직접 입력 인풋 -->
+              <div id="customCategoryGroup" style="display: none; margin-top: 6px;">
+                <div style="display: flex; gap: 6px;">
+                  <input 
+                    type="text" 
+                    id="customCategoryInput" 
+                    class="input-text" 
+                    placeholder="새 유형 이름 (예: 🎲 보드게임, 🏨 숙소)" 
+                    maxlength="20"
+                    style="padding: 8px 10px; font-size: 0.85rem;"
+                  >
+                  <button type="button" id="addCategoryConfirmBtn" class="btn btn-secondary btn-sm" style="white-space: nowrap;">
+                    유형 등록
+                  </button>
+                </div>
+                <div id="customCatPresetChips" style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px;">
+                  <button type="button" class="title-emoji-chip" data-emoji="🍽️">🍽️ 식당</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="☕">☕ 카페</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🍻">🍻 술집</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🍖">🍖 고기집</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🍣">🍣 일식</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🍕">🍕 양식</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🍜">🍜 중식</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🎳">🎳 볼링장</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🎤">🎤 노래방</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🎲">🎲 보드게임</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🎮">🎮 PC방</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🎬">🎬 영화관</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🏨">🏨 파티룸</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="📚">📚 스터디룸</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🏃">🏃 액티비티</button>
+                  <button type="button" class="title-emoji-chip" data-emoji="🌳">🌳 공원/야외</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 세부 정보/메모 입력란 (선택) -->
+            <div class="form-group" style="margin-top: 10px;">
+              <label class="form-label" style="font-size: 0.85rem;">📝 세부 정보 / 메모 (선택)</label>
+              <input 
+                type="text" 
+                id="placeMemoInput" 
+                class="input-text" 
+                placeholder="예: 단체 예약 필수, 주차 2시간 무료, 시그니처 메뉴 라떼" 
+                maxlength="80"
+              >
+            </div>
+
+            <!-- 숨겨진 좌표 및 원본 URL 저장 필드 -->
+            <input type="hidden" id="placeLat">
+            <input type="hidden" id="placeLng">
+            <input type="hidden" id="placeSourceUrl">
+
+            <button type="submit" id="addPlaceBtn" class="btn btn-primary" style="margin-top: 6px;">
+              후보 장소 등록하기
+            </button>
+          </form>
+        </div>
+
+        <!-- 등록된 장소 보러가기 바로가기 버튼 -->
+        <div style="text-align: center; margin-top: 4px;">
+          <button type="button" id="jumpToPlacesBtn" class="btn btn-outline" style="width: 100%; border-color: var(--primary); color: var(--primary); font-weight: 700; background: #EEF2FF; padding: 12px; font-size: 0.92rem;">
+            🗺️ 등록된 후보 장소 & 지도 보러가기 →
+          </button>
+        </div>
+      </div><!-- /#viewSectionRecommend -->
+
+      <!-- 화면 2: 등록된 후보 장소 & 지도 및 투표/확정 영역 -->
+      <div id="viewSectionPlaces" style="display: none; flex-direction: column; gap: 16px;">
+        <!-- 상단 추천 바로가기 배너 -->
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #F8FAFC; border: 1.5px solid var(--border); padding: 8px 12px; border-radius: var(--radius);">
+          <div>
+            <span style="font-size: 0.83rem; font-weight: 700; color: var(--text-main);">가고 싶은 곳이 더 있으신가요?</span>
+            <div style="font-size: 0.72rem; color: var(--text-muted);">지도 링크나 장소명을 입력해 새 후보지를 추천해 보세요.</div>
+          </div>
+          <button type="button" id="jumpToRecommendBtn" class="btn btn-primary btn-sm" style="font-weight: 700; padding: 5px 12px; font-size: 0.80rem; white-space: nowrap;">
+            ➕ 장소 추천하기
+          </button>
+        </div>
+
+        <!-- 지도 영역 (한눈에 보기 & 유형별 필터) -->
+        <div id="mapContainer">
+          <div class="map-overlay-badge" style="position: absolute; top: 10px; left: 10px; right: auto; z-index: 200; display: flex; gap: 6px; align-items: center;">
+            <span>🗺️</span>
+            <select id="mapCategoryFilter" class="map-category-select" title="지도에 표시할 장소 유형 선택">
+              <option value="ALL">전체 보기</option>
+            </select>
+          </div>
+          <div id="map"></div>
+        </div>
+
+        <!-- 후보 장소 목록 및 유형별 그룹핑 영역 (기본 접힌 상태) -->
+        <div class="card is-collapsed" id="placesListCard">
+          <div class="card-title" id="placesCardHeader" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0; width: 100%;">
+            <div class="places-header-title-wrap">
+              <span class="places-header-title-text">
+                <span style="font-size: 1.05rem;">🗺️</span>
+                <span>후보 장소 목록</span>
+              </span>
+              <!-- 장소 수정 안내 (i) 아이콘 & 툴팁 -->
+              <div class="custom-tooltip-wrap places-info-tooltip" style="position: relative; display: inline-flex; align-items: center; flex-shrink: 0;">
+                <span id="placesEditInfoIcon" class="custom-tooltip-icon" style="display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #E2E8F0; color: #475569; font-size: 0.72rem; font-weight: 800; font-family: -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; user-select: none; transition: all 0.2s ease;" title="장소명이나 메모를 클릭하여 수정할 수 있습니다.">
+                  i
+                </span>
+                <div class="custom-tooltip-content" style="display: none; position: absolute; left: 0; bottom: calc(100% + 8px); background: #1E293B; color: #FFFFFF; font-size: 0.76rem; font-weight: 500; line-height: 1.45; padding: 7px 11px; border-radius: 8px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,0.18); z-index: 999; pointer-events: none;">
+                  💡 장소명이나 메모를 클릭하면 수정할 수 있습니다.
+                  <div style="position: absolute; left: 6px; top: 100%; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid #1E293B;"></div>
+                </div>
+              </div>
+              <span id="placesCountBadge" class="places-count-pill">0곳 등록됨</span>
+            </div>
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <button type="button" id="openConfirmPlacesModalBtn" class="btn btn-sm" style="padding: 4px 10px; font-size: 0.78rem; font-weight: 800; border-radius: 8px; cursor: pointer; color: #B45309; border: 1.5px solid #F59E0B; background: #FEF3C7; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 1px 2px rgba(245, 158, 11, 0.15);" title="후보 장소 목록에서 확정할 장소들을 체크하여 한 번에 확정합니다">
+                👑 확정하기
+              </button>
+              <button type="button" id="togglePlacesCollapseBtn" title="후보 장소 목록 접기/펼치기" aria-label="후보 장소 목록 접기/펼치기">
+                <span id="togglePlacesIcon">▾</span>
+                <span id="togglePlacesText">펼치기</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 접히는 바디 영역 (초기 접힘 상태) -->
+          <div id="placesCollapsibleBody" style="display: none; margin-top: 14px; transition: all 0.2s ease;">
+            <!-- 유형별 필터 탭 & 유형 관리 버튼 -->
+            <div style="display: flex; align-items: center; gap: 4px; margin-bottom: 8px;">
+              <button type="button" id="catScrollLeftBtn" class="btn-cat-scroll" aria-label="왼쪽 카테고리 보기" style="background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 0.82rem; color: #475569; flex-shrink: 0;" title="왼쪽으로 이동">◀</button>
+              <div class="category-tabs" id="categoryTabs" style="flex: 1; overflow-x: auto; scroll-behavior: smooth; display: flex; gap: 6px; padding: 2px 0;">
+                <div class="category-tab active" data-category="ALL">전체 보기</div>
+              </div>
+              <button type="button" id="catScrollRightBtn" class="btn-cat-scroll" aria-label="오른쪽 카테고리 보기" style="background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 0.82rem; color: #475569; flex-shrink: 0;" title="오른쪽으로 이동">▶</button>
+              <button type="button" id="manageCategoriesBtn" class="btn btn-sm btn-outline" style="white-space: nowrap; font-size: 0.78rem; padding: 4px 8px; min-height: 28px; flex-shrink: 0;" title="장소 유형 수정 및 삭제">
+                ⚙️ 유형 관리
+              </button>
+            </div>
+
+            <!-- S-02 빈 상태 안내 (PRD STEP 4: 후보 장소 추가 유도 점선 카드와 [+] 버튼 강조) -->
+            <div id="emptyPlacesState" class="empty-state" style="display: none; border: 2px dashed #CBD5E1; border-radius: var(--radius); padding: 28px 16px; background: #F8FAFC; text-align: center; margin-top: 12px; cursor: pointer;">
+              <div style="font-size: 2.2rem; margin-bottom: 8px;">🗺️</div>
+              <p style="font-size: 0.92rem; font-weight: 700; color: var(--text-main); line-height: 1.5; margin-bottom: 12px;">
+                아직 등록된 장소 후보가 없습니다!<br>
+                <span style="font-size: 0.82rem; font-weight: 500; color: var(--text-muted);">단톡방에서 언급된 네이버/카카오 지도 공유 링크를 복사하여 첫 번째 후보를 등록해 보세요.</span>
+              </p>
+              <button type="button" id="emptyAddPlaceBtn" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; padding: 6px 14px;">
+                <span>➕ 첫 번째 후보 장소 추천하기</span>
+              </button>
+            </div>
+
+            <!-- 장소 목록 리스트 (상세 정보, 유형 수정, 삭제, 현재 표수 확인) -->
+            <div id="placeList" class="place-list" style="margin-top: 10px;"></div>
+          </div>
+        </div>
+
+        <!-- 다중 투표 전환 탭 바 (투표가 2개 이상일 때 전환 및 새 투표 추가) -->
+        <div id="multiPollTabsWrap" style="display: none; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; margin-bottom: 4px; flex-wrap: wrap;">
+          <div id="multiPollTabs" style="display: flex; gap: 6px; overflow-x: auto; flex: 1; padding: 2px 0; -webkit-overflow-scrolling: touch; scrollbar-width: thin;"></div>
+          <button type="button" id="addNewPollBtn" class="btn btn-outline btn-sm" style="font-size: 0.78rem; font-weight: 700; border-color: #6366F1; color: #4F46E5; background: #EEF2FF; border-radius: 20px; padding: 5px 12px; white-space: nowrap; flex-shrink: 0; cursor: pointer;">
+            ➕ 새 투표 추가
+          </button>
+        </div>
+
+        <!-- 핵심 영역 1: 🗳️ 장소 투표하기 카드 -->
+        <div id="votingCard" class="card" style="box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); border: 1.5px solid #E2E8F0; background: #FFFFFF;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
+            <div>
+              <div class="card-title" style="margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span id="votingCardTitle">🗳️ 어디로 갈까요? 후보 장소 투표</span>
+              </div>
+              <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                <span id="votingStatusBadge" class="badge" style="font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; background: #EEF2FF; color: #4F46E5; font-weight: 700;">진행 중</span>
+                <span id="myVoteStatusBadge" class="badge" style="display: none; font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; font-weight: 700;"></span>
+                <span id="voterCountBadge" style="font-size: 0.8rem; font-weight: normal; color: var(--text-muted);">0명 참여</span>
+              </div>
+            </div>
+            <div id="pollActionControls" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+              <button type="button" id="viewPollResultBtn" class="btn btn-outline btn-sm" style="font-size: 0.78rem; padding: 4px 10px; border-color: #6366F1; color: #4F46E5; font-weight: 700; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                📊 투표 결과 보기
+              </button>
+              <button type="button" id="manageVoteGroupBtn" class="btn btn-sm" style="display: none; font-size: 0.78rem; padding: 4px 10px; background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; border-radius: 6px; cursor: pointer; font-weight: 700; align-items: center; gap: 4px;">
+                ⚙️ 투표 수정 및 삭제 ▾
+              </button>
+              <!-- 기존 숨김 호환 엘리먼트 -->
+              <div id="hostPollControls" style="display: none;">
+                <button type="button" id="openPollModalBtn" style="display: none;"></button>
+                <button type="button" id="quickTogglePollStatusBtn" style="display: none;"></button>
+                <button type="button" id="deleteCurrentPollBtn" style="display: none;"></button>
+              </div>
+            </div>
+          </div>
+          
+          <p id="votingGuideText" style="font-size: 0.82rem; color: #64748B; margin-bottom: 10px; line-height: 1.4; word-break: break-word;">
+            마음에 드는 후보를 선택하여 투표해 주세요.
+          </p>
+
+          <!-- 유형별 투표 탭 (유형별로 투표 지원) -->
+          <div id="votingCategoryTabs" class="category-tabs" style="margin-bottom: 12px; display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;">
+            <!-- JS 동적 렌더링 -->
+          </div>
+
+          <!-- 자동 마감 타이머 안내 배너 -->
+          <div id="pollDeadlineContainer" style="display: none; align-items: center; justify-content: space-between; padding: 10px 14px; background: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 8px; margin-bottom: 12px; font-size: 0.82rem;">
+            <div style="display: flex; align-items: center; gap: 8px; color: #3730A3;">
+              <span style="font-size: 1.15rem;">⏰</span>
+              <div>
+                <span style="font-weight: 700; display: block; font-size: 0.8rem; color: #4338CA;">자동 마감 예정</span>
+                <span id="pollDeadlineTimeText" style="color: #475569; font-size: 0.78rem;">-</span>
+              </div>
+            </div>
+            <span id="pollCountdownBadge" class="countdown-badge">계산 중...</span>
+          </div>
+
+          <!-- 마감 안내 배너 -->
+          <div id="votingClosedBanner" style="display: none; padding: 10px 14px; background: #FEF2F2; color: #DC2626; border-radius: 8px; font-size: 0.84rem; margin-bottom: 12px; font-weight: 600; border: 1px solid #FCA5A5;">
+            <span id="votingClosedReasonText">🔒 주최자에 의해 투표가 마감되었습니다. 투표 참여 및 변경이 제한됩니다.</span>
+          </div>
+
+          <!-- 투표용 장소 선택 리스트 -->
+          <div id="votingOptionsList" class="voting-options-list">
+            <!-- JS로 동적 렌더링 -->
+          </div>
+
+          <!-- 투표 실행 버튼 -->
+          <div style="margin-top: 14px;">
+            <button id="submitVoteBtn" class="btn btn-primary" disabled>
+              투표할 장소를 선택해 주세요
+            </button>
+          </div>
+        </div>
+
+        <!-- 투표가 없을 때 표시되는 빈 상태 카드 -->
+        <div id="noPollCard" class="card" style="display: none; text-align: center; padding: 28px 16px; background: #F8FAFC; border: 2px dashed #CBD5E1;">
+          <div style="font-size: 2.2rem; margin-bottom: 8px;">🗳️</div>
+          <p style="font-size: 0.95rem; font-weight: 700; color: var(--text-main); margin-bottom: 6px;">
+            진행 중인 투표가 없습니다
+          </p>
+          <div id="noPollHostAction" style="display: none; margin-top: 10px;">
+            <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 12px;">
+              투표를 생성하여 모임원들의 의견을 모아보세요.
+            </p>
+            <button type="button" id="createFirstPollBtn" class="btn btn-primary btn-sm" style="font-weight: 700; padding: 8px 18px; border-radius: 8px;">
+              ➕ 투표 직접 만들기
+            </button>
+          </div>
+          <div id="noPollGuestNotice" style="display: none; margin-top: 6px;">
+            <p style="font-size: 0.82rem; color: var(--text-muted);">
+              모임 주최자가 투표를 생성하면 이곳에 투표 카드가 표시됩니다.
+            </p>
+          </div>
+        </div>
+
+      </div><!-- /#viewSectionPlaces -->
+
+      <!-- 화면 3: 최종 모임 시간표 확정 영역 -->
+      <div id="viewSectionTimetable" style="display: none; flex-direction: column; gap: 16px;">
+        <!-- 미확정 시 일반 참여자 안내 카드 -->
+        <div id="timetableNotReadyAlert" class="card" style="display: none; text-align: center; padding: 28px 16px; background: #FAF5FF; border: 1.5px dashed #C4B5FD;">
+          <div style="font-size: 2rem; margin-bottom: 8px;">⏳</div>
+          <h4 style="font-size: 1rem; font-weight: 700; color: #6D28D9; margin-bottom: 6px;">최종 시간표를 확정하기 전입니다</h4>
+          <p style="font-size: 0.82rem; color: #6B7280; margin: 0 auto; max-width: 340px; line-height: 1.5;">
+            모임장이 투표 결과를 확인한 후 1차, 2차 등 시간대별 모임 시간표를 확정하면 이곳에 공유됩니다!
+          </p>
+        </div>
+
+        <!-- 확정된 최종 시간표 카드 (모든 모임원에게 표시) -->
+        <div id="confirmedTimetableCard" class="card" style="display: none; border: 2px solid #8B5CF6; background: #FAF5FF;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
+            <div class="card-title" style="color: #6D28D9; margin-bottom: 0;">
+              <span>🗓️ 최종 확정된 모임 시간표</span>
+            </div>
+            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+              <button type="button" id="copyConfirmedCardTopBtn" class="btn btn-outline btn-sm" style="font-size: 0.76rem; padding: 4px 10px; border-color: #CBD5E1; color: #475569; font-weight: 600; background: #F8FAFC; white-space: nowrap; border-radius: 8px; cursor: pointer; transition: all 0.15s ease;">
+                📋 시간표 복사
+              </button>
+              <div id="hostReopenConfirmBtnWrap" style="display: none; gap: 6px; align-items: center; flex-wrap: wrap;">
+                <button type="button" id="editConfirmedTimetableBtn" class="btn btn-outline btn-sm" style="font-size: 0.78rem; padding: 4px 10px; border-color: #8B5CF6; color: #6D28D9; font-weight: 700; background: #EDE9FE; white-space: nowrap; border-radius: 8px;">
+                  시간표 수정
+                </button>
+              </div>
+            </div>
+          </div>
+          <p style="font-size: 0.84rem; color: #6B7280; margin-bottom: 14px;">
+            우리 모임의 최종 일정이 확정되었습니다! 아래 일정을 확인해 주세요.
+          </p>
+          <div id="confirmedTimetableList" class="confirmed-timetable-list" style="display: flex; flex-direction: column; gap: 10px;">
+            <!-- JS로 시간표 동적 렌더링 -->
+          </div>
+
+          <!-- S-03 확정 일정표 공유 & 정산 액션 버튼 그룹 -->
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px dashed #DDD6FE;">
+            <button type="button" id="kakaoShareConfirmedBtn" class="btn" style="width: 100%; font-weight: 800; padding: 10px; font-size: 0.9rem; display: flex; align-items: center; justify-content: center; gap: 8px; background: #FEE500; color: #191919; border: 1px solid #FEE500; border-radius: 10px; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="#191919">
+                <path d="M12 3C6.48 3 2 6.58 2 11c0 2.84 1.86 5.34 4.67 6.72l-.99 3.66a.5.5 0 0 0 .73.55l4.37-2.88c.4.03.8.05 1.22.05 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/>
+              </svg>
+              <span>카카오톡으로 최종 확정 시간표 공유하기</span>
+            </button>
+
+            <a id="goToSettlementBtn" href="#" class="btn btn-primary" style="text-align: center; font-weight: 700; background-color: #4F46E5; border-radius: 10px; padding: 10px;">
+              모임 회비 1/N 정산하기
+            </a>
+          </div>
+        </div>
+
+        <!-- 하단 전용 영역 2: 최종 시간표 및 장소 확정 (주최자 전용) -->
+        <div id="confirmCard" class="card host-confirm-card" style="display: none;">
+          <div class="card-title" style="color: #6D28D9;">
+            <span>🎯 최종 모임 시간표 확정</span>
+            <span class="host-badge" style="font-size: 0.68rem; font-weight: 700; color: #047857; background: #D1FAE5; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 10px;">주최자 전용</span>
+          </div>
+          <p id="confirmGuideText" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 12px;">
+            1차, 2차 등 시간대별로 다양한 모임 장소를 시간표 형태로 확정할 수 있습니다. 확정 후에는 모든 모임원에게 시간표가 공유됩니다.
+          </p>
+
+          <div id="confirmFormGroup">
+            <!-- 시간표 빌더 리스트 -->
+            <div id="timetableBuilderList" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px;">
+              <!-- JS 동적 생성 -->
+            </div>
+
+            <div style="display: flex; gap: 8px; margin-bottom: 14px;">
+              <button type="button" id="addTimetableRowBtn" class="btn btn-outline btn-sm" style="font-size: 0.82rem; border-style: dashed; width: 100%; border-color: #A78BFA; color: #6D28D9;">
+                ➕ 다음 차수(일정) 빈 칸 추가하기
+              </button>
+            </div>
+
+            <div style="display: flex; gap: 8px; flex-direction: column;">
+              <button id="executeConfirmBtn" class="btn btn-primary" style="background-color: #7C3AED;">
+                🎯 이 시간표로 최종 확정하기
+              </button>
+              <button id="cancelTimetableEditBtn" type="button" class="btn btn-outline btn-sm" style="display: none; color: #64748B; border-color: #CBD5E1;">
+                취소 (확정된 시간표 보기로 돌아가기)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div><!-- /#viewSectionTimetable -->
+      </div><!-- /#mainContent -->
+    </main>
+
+    <!-- 장소 확정 팝업 모달 (후보 목록에서 체크하여 확정) -->
+    <div id="confirmPlacesModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 460px; max-height: 90vh; display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+          <div>
+            <h4 style="font-size: 1.08rem; font-weight: 800; color: #1E293B; display: flex; align-items: center; gap: 6px;">
+              <span>👑</span>
+              <span>모임 장소 확정하기</span>
+            </h4>
+            <p style="font-size: 0.82rem; color: #64748B; margin-top: 4px;">
+              이번 모임에서 방문할 최종 장소를 선택해 주세요.
+            </p>
+          </div>
+          <button type="button" id="confirmPlacesModalCloseX" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #94A3B8; line-height: 1; padding: 2px;">✕</button>
+        </div>
+
+        <!-- 상단 필터 탭 (전체 및 각 투표별 세부 탭 동적 렌더링) -->
+        <div id="confirmPlacesTabs" style="display: flex; gap: 8px; padding: 6px; background: #F1F5F9; border-radius: 12px; margin: 12px 0 14px 0; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch;">
+          <!-- JS로 전체 및 투표별 세부 탭 동적 렌더링 -->
+        </div>
+
+        <!-- 스크롤 가능한 장소 체크박스 목록 -->
+        <div id="confirmPlacesCheckList" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; max-height: 380px; padding-right: 2px;">
+          <!-- JS로 동적 렌더링 -->
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #E2E8F0;">
+          <button type="button" id="confirmPlacesModalCancelBtn" class="btn btn-secondary btn-sm">취소</button>
+          <button type="button" id="confirmPlacesModalSubmitBtn" class="btn btn-primary btn-sm" style="background: #F59E0B; border-color: #D97706; color: #FFFFFF; font-weight: 800;">
+            👑 선택한 장소 확정하기
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 세부 정보(메모) 수정 모달 -->
+    <div id="memoModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 400px;">
+        <h4 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">📝 세부 정보(메모) 수정</h4>
+        <p id="memoModalPlaceName" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;"></p>
+        <div class="form-group">
+          <label class="form-label">메모 / 세부 안내</label>
+          <textarea 
+            id="memoModalTextarea" 
+            class="input-text" 
+            rows="3" 
+            placeholder="예: 단체 예약 완료, 주차 2시간 지원, 라스트오더 21시 등"
+            maxlength="150"
+            style="resize: vertical; font-size: 0.88rem; width: 100%;"
+          ></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px;">
+          <button type="button" id="memoModalCloseBtn" class="btn btn-secondary btn-sm">취소</button>
+          <button type="button" id="memoModalSaveBtn" class="btn btn-primary btn-sm">저장</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 유형 변경 모달 -->
+    <div id="categoryModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content">
+        <h4 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">장소 유형 변경</h4>
+        <p id="modalPlaceName" style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px;"></p>
+        
+        <div class="form-group">
+          <label class="form-label">기존 유형에서 선택</label>
+          <select id="modalCategorySelect" class="select-input"></select>
+        </div>
+
+        <div class="form-group" style="margin-top: 10px;">
+          <label class="form-label">또는 새 유형 직접 입력</label>
+          <input 
+            type="text" 
+            id="modalCustomCategoryInput" 
+            class="input-text" 
+            placeholder="예: 🎲 보드게임, 🍖 고기집, 🏨 숙소"
+            maxlength="20"
+          >
+        </div>
+
+        <div style="display: flex; gap: 8px; margin-top: 16px;">
+          <button id="modalCloseBtn" class="btn btn-outline" style="flex: 1;">취소</button>
+          <button id="modalSaveBtn" class="btn btn-primary" style="flex: 1;">저장</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 후보 장소 전체 정보 수정 모달 (장소명, 유형, 세부메모, URL) -->
+    <div id="placeEditModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 420px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h4 style="font-size: 1.05rem; font-weight: 700; margin: 0;">✏️ 후보 장소 정보 수정</h4>
+          <button type="button" id="closePlaceEditModalBtn" style="background: none; border: none; font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-muted);">&times;</button>
+        </div>
+        <input type="hidden" id="editPlaceIdInput">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">장소 이름 *</label>
+          <input type="text" id="editPlaceNameInput" class="input-text" placeholder="장소 이름을 입력하세요" maxlength="50" style="padding: 8px 12px; font-size: 0.88rem;">
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">장소 유형 (카테고리)</label>
+          <select id="editPlaceCategorySelect" class="select-input" style="padding: 8px 12px; font-size: 0.88rem;"></select>
+        </div>
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">세부 정보 / 추천 메모 (선택)</label>
+          <textarea id="editPlaceMemoInput" class="input-text" rows="3" placeholder="예: 단체석 완비, 조용한 분위기 등" maxlength="150" style="padding: 8px 12px; font-size: 0.85rem; resize: vertical;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">참고 링크 (선택)</label>
+          <input type="text" id="editPlaceUrlInput" class="input-text" placeholder="예: 네이버 지도 링크 등" style="padding: 8px 12px; font-size: 0.85rem;">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" id="cancelPlaceEditBtn" class="btn btn-secondary btn-sm" style="padding: 6px 14px;">취소</button>
+          <button type="button" id="savePlaceEditBtn" class="btn btn-primary btn-sm" style="padding: 6px 18px; font-weight: 700;">저장하기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 장소 유형(카테고리) 수정 및 삭제 관리 모달 -->
+    <div id="categoryManageModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 420px; max-height: 85vh; display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <h4 style="font-size: 1.05rem; font-weight: 700;">🏷️ 유형 관리</h4>
+          <button type="button" id="catManageCloseIconBtn" style="background: none; border: none; font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-muted);">&times;</button>
+        </div>
+        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">
+          ▲/▼ 버튼으로 <strong>유형 순서를 변경</strong>할 수 있으며, 유형 이름 수정 및 <strong>원형 색상 버튼 클릭 시 지도 핀 색상</strong>을 변경할 수 있습니다.
+        </p>
+
+        <!-- 유형 목록 영역 -->
+        <div id="categoryManageList" class="category-manage-list" style="overflow-y: auto; max-height: 280px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding-right: 4px;">
+          <!-- JS 렌더링 -->
+        </div>
+
+        <!-- 새 유형 추가 인풋 바 -->
+        <div style="border-top: 1px dashed var(--border); padding-top: 12px; margin-top: auto;">
+          <label class="form-label" style="font-size: 0.82rem;">➕ 새 유형 추가 (색상 지정 가능)</label>
+          <div style="display: flex; gap: 6px; margin-top: 4px; align-items: center;">
+            <input 
+              type="color" 
+              id="newCategoryColorInput" 
+              value="#6366F1" 
+              style="width: 36px; height: 36px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; background: white;"
+              title="지도 핀 색상 선택"
+            >
+            <input 
+              type="text" 
+              id="newCategoryInput" 
+              class="input-text" 
+              placeholder="예: 🎲 보드게임, 🍖 고기집" 
+              maxlength="20"
+              style="padding: 8px 10px; font-size: 0.85rem; flex: 1;"
+            >
+            <button type="button" id="addNewCategoryBtn" class="btn btn-secondary btn-sm" style="white-space: nowrap;">
+              추가
+            </button>
+          </div>
+          <div id="catPresetEmojiChips" style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px;">
+            <button type="button" class="title-emoji-chip" data-emoji="🍽️">🍽️ 식당</button>
+            <button type="button" class="title-emoji-chip" data-emoji="☕">☕ 카페</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🍻">🍻 술집</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🍖">🍖 고기집</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🍣">🍣 일식</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🍕">🍕 양식</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🍜">🍜 중식</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🎳">🎳 볼링장</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🎤">🎤 노래방</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🎲">🎲 보드게임</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🎮">🎮 PC방</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🎬">🎬 영화관</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🏨">🏨 파티룸</button>
+            <button type="button" class="title-emoji-chip" data-emoji="📚">📚 스터디룸</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🏃">🏃 액티비티</button>
+            <button type="button" class="title-emoji-chip" data-emoji="🌳">🌳 공원/야외</button>
+          </div>
+        </div>
+
+        <div style="margin-top: 14px;">
+          <button id="catManageDoneBtn" class="btn btn-primary" style="min-height: 40px;">완료</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 모임 이름 수정 모달 -->
+    <div id="titleEditModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 420px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <h4 style="font-size: 1.05rem; font-weight: 700;">✏️ 모임 이름 변경</h4>
+          <button type="button" id="titleEditCloseIconBtn" style="background: none; border: none; font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-muted);">&times;</button>
+        </div>
+        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">
+          모임 이름을 직접 변경할 수 있습니다.
+        </p>
+        <div class="form-group" style="margin-bottom: 16px;">
+          <input type="text" id="editMeetingTitleInput" class="input-text" maxlength="35" style="font-size: 0.95rem; font-weight: 700; padding: 9px 12px;">
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" id="titleEditCancelBtn" class="btn btn-secondary btn-sm">취소</button>
+          <button type="button" id="titleEditSaveBtn" class="btn btn-primary btn-sm">저장하기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 모임 일시 수정 모달 (달력 & 시간 선택 지원) -->
+    <div id="timeEditModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 440px; padding: 24px 26px !important; box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h4 style="font-size: 1.05rem; font-weight: 700; margin: 0;">📅 모임 일시 변경</h4>
+          <button type="button" id="timeEditCloseIconBtn" style="background: none; border: none; font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-muted);">&times;</button>
+        </div>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.55; word-break: keep-all;">
+          달력과 시간을 선택하여 간편하게 설정하거나<br>아래 문구를 직접 자유롭게 작성할 수 있습니다.
+        </p>
+
+        <!-- 달력(날짜) & 시간 선택 -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+          <div>
+            <label class="form-label" for="editMeetingDatePicker" style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">📅 날짜 선택 (달력)</label>
+            <input 
+              type="date" 
+              id="editMeetingDatePicker" 
+              class="input-text" 
+              style="padding: 7px 10px; font-size: 0.88rem; width: 100%; box-sizing: border-box;"
+            >
+          </div>
+          <div>
+            <label class="form-label" for="editMeetingTimePicker" style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">⏰ 시간 선택</label>
+            <input 
+              type="time" 
+              id="editMeetingTimePicker" 
+              class="input-text" 
+              style="padding: 7px 10px; font-size: 0.88rem; width: 100%; box-sizing: border-box;"
+            >
+          </div>
+        </div>
+
+        <!-- 일시 표시 텍스트 직접 입력창 (달력/시간 선택 시 자동 반영 및 자유 수정 가능) -->
+        <div class="form-group" style="margin-bottom: 16px;">
+          <label class="form-label" for="editMeetingTimeInput" style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">📝 직접 입력하기</label>
+          <input 
+            type="text" 
+            id="editMeetingTimeInput" 
+            class="input-text" 
+            maxlength="50" 
+            placeholder="예: 11/28(토) 오전 11시" 
+            style="font-size: 0.92rem; font-weight: 600; padding: 9px 12px; width: 100%; box-sizing: border-box;"
+          >
+          <span style="font-size: 0.74rem; color: #94A3B8; margin-top: 4px; display: block;">
+            달력이나 시간을 고르면 위 입력창에 자동으로 작성되며 직접 텍스트를 수정할 수도 있습니다.
+          </span>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="button" id="timeEditClearBtn" class="btn btn-outline btn-sm" style="color: var(--text-muted); font-size: 0.8rem; padding: 6px 10px;" title="모임 일시를 미정으로 변경합니다.">미정으로 설정</button>
+            <button type="button" id="timeEditSchedulePollBtn" class="btn btn-outline btn-sm" style="color: #4F46E5; border-color: #C7D2FE; background: #EEF2FF; font-weight: 700; font-size: 0.8rem; padding: 6px 10px;" title="참여자들이 가능한 일정을 투표할 수 있는 모임 조율 기능으로 전환합니다.">🗳️ 모임 조율 기능</button>
+          </div>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="button" id="timeEditCancelBtn" class="btn btn-secondary btn-sm" style="font-size: 0.8rem; padding: 6px 12px;">취소</button>
+            <button type="button" id="timeEditSaveBtn" class="btn btn-primary btn-sm" style="font-size: 0.8rem; padding: 6px 12px;">저장하기</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🕒 아날로그/다이얼 시계 형태 시간 선택 모달 -->
+    <div id="clockTimePickerModal" class="modal-overlay" style="display: none; z-index: 1050;">
+      <div class="modal-content" style="max-width: 320px; padding: 20px 18px 16px; border-radius: 16px; text-align: center; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); background: white;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h4 style="font-size: 1rem; font-weight: 800; color: #1E293B; margin: 0; display: flex; align-items: center; gap: 6px;">
+            <span>🕒 시계 형태로 시간 선택</span>
+          </h4>
+          <button type="button" id="closeClockModalBtn" style="background: none; border: none; font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-muted);">&times;</button>
+        </div>
+
+        <!-- AM / PM 및 디지털 시간 헤더 디스플레이 -->
+        <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 14px; background: #F8FAFC; border: 1.5px solid var(--border); padding: 10px 14px; border-radius: 12px;">
+          <!-- 오전 / 오후 토글 -->
+          <div style="display: flex; flex-direction: column; gap: 4px;">
+            <button type="button" id="clockAmBtn" class="btn btn-sm" style="font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; border: 1px solid #CBD5E1; background: white; color: #475569; cursor: pointer;">오전</button>
+            <button type="button" id="clockPmBtn" class="btn btn-sm" style="font-size: 0.72rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; border: 1px solid #7C3AED; background: #7C3AED; color: white; cursor: pointer;">오후</button>
+          </div>
+
+          <!-- 시 : 분 선택 탭 -->
+          <div style="display: flex; align-items: center; font-size: 2.2rem; font-weight: 900; line-height: 1; color: #1E293B; margin-left: 6px;">
+            <span id="clockDisplayHour" style="cursor: pointer; padding: 4px 8px; border-radius: 8px; background: #EDE9FE; color: #7C3AED; transition: all 0.2s ease;">18</span>
+            <span style="color: #94A3B8; margin: 0 2px;">:</span>
+            <span id="clockDisplayMinute" style="cursor: pointer; padding: 4px 8px; border-radius: 8px; background: transparent; color: #64748B; transition: all 0.2s ease;">00</span>
+          </div>
+        </div>
+
+        <!-- 현재 모드 안내 (시 선택 / 분 선택) -->
+        <div style="display: flex; justify-content: center; gap: 8px; margin-bottom: 10px;">
+          <button type="button" id="clockModeHourBtn" style="font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 12px; border: none; background: #7C3AED; color: white; cursor: pointer;">시 (Hour) 선택</button>
+          <button type="button" id="clockModeMinuteBtn" style="font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 12px; border: 1px solid #CBD5E1; background: white; color: #64748B; cursor: pointer;">분 (Minute) 선택</button>
+        </div>
+
+        <!-- 원형 시계 다이얼 컨테이너 (220px x 220px) -->
+        <div id="clockFaceContainer" style="position: relative; width: 220px; height: 220px; margin: 0 auto 14px; border-radius: 50%; background: #F8FAFC; border: 2px solid var(--border-strong); user-select: none; cursor: pointer; box-shadow: inset 0 2px 4px rgba(0,0,0,0.04);">
+          <!-- 시계 중심점 -->
+          <div style="position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; background: #7C3AED; border-radius: 50%; transform: translate(-50%, -50%); z-index: 5;"></div>
+          <!-- 시계 바늘 선 -->
+          <div id="clockHandLine" style="position: absolute; top: 50%; left: 50%; width: 2px; height: 74px; background: #7C3AED; transform-origin: top center; transform: translate(-50%, 0) rotate(180deg); z-index: 3; pointer-events: none; transition: transform 0.15s ease-out;"></div>
+          <!-- 시계 바늘 끝 선택 원 -->
+          <div id="clockHandThumb" style="position: absolute; width: 34px; height: 34px; border-radius: 50%; background: #7C3AED; opacity: 0.22; transform: translate(-50%, -50%); z-index: 2; pointer-events: none; transition: all 0.15s ease-out;"></div>
+          <!-- 시계 숫자들 컨테이너 (JS 동적 렌더링) -->
+          <div id="clockNumbersWrap" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 4;"></div>
+        </div>
+
+        <!-- 빠른 시간 프리셋 버튼 -->
+        <div style="display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; margin-bottom: 14px;">
+          <button type="button" class="btn btn-xs clock-preset-btn" data-time="18:00" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: #F1F5F9; border: 1.5px solid var(--border); color: #475569; cursor: pointer;">18:00</button>
+          <button type="button" class="btn btn-xs clock-preset-btn" data-time="18:30" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: #F1F5F9; border: 1.5px solid var(--border); color: #475569; cursor: pointer;">18:30</button>
+          <button type="button" class="btn btn-xs clock-preset-btn" data-time="19:00" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: #F1F5F9; border: 1.5px solid var(--border); color: #475569; cursor: pointer;">19:00</button>
+          <button type="button" class="btn btn-xs clock-preset-btn" data-time="20:00" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: #F1F5F9; border: 1.5px solid var(--border); color: #475569; cursor: pointer;">20:00</button>
+          <button type="button" class="btn btn-xs clock-preset-btn" data-time="20:30" style="font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: #F1F5F9; border: 1.5px solid var(--border); color: #475569; cursor: pointer;">20:30</button>
+        </div>
+
+        <!-- 하단 확인 / 취소 버튼 -->
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" id="clockCancelBtn" class="btn btn-secondary btn-sm" style="padding: 6px 14px; font-size: 0.82rem;">취소</button>
+          <button type="button" id="clockApplyBtn" class="btn btn-primary btn-sm" style="padding: 6px 16px; font-size: 0.82rem; background: #7C3AED; font-weight: 700;">시계 시간 적용</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 주최자/참여자 투표 내용 직접 만들기 및 수정 모달 -->
+    <div id="pollConfigModal" class="modal-overlay" style="display: none;">
+      <div class="modal-content" style="max-width: 440px; max-height: 85vh; display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h3 id="pollModalHeading" style="font-size: 1.05rem; font-weight: 800; color: #1E293B;">🎯 투표 수정</h3>
+          <button type="button" id="closePollModalBtn" style="background: none; border: none; font-size: 1.4rem; cursor: pointer; color: #94A3B8; line-height: 1;">&times;</button>
+        </div>
+        
+        <p id="pollModalGuideText" style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.4;">
+          💡 정해진 예시 없이 원하는 질문과 선택지를 처음부터 직접 자유롭게 구성할 수 있습니다.
+        </p>
+
+        <input type="hidden" id="modalPollId" value="">
+
+        <div style="overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 14px; flex: 1;">
+          <div>
+            <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">투표 제목 / 질문 *</label>
+            <input 
+              type="text" 
+              id="pollTitleInput" 
+              class="input-text" 
+              placeholder="투표 제목 또는 질문을 직접 입력해 주세요" 
+              maxlength="60"
+              style="padding: 9px 12px; font-size: 0.88rem;"
+            >
+          </div>
+
+          <div>
+            <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">투표 설명 / 안내 문구 (선택)</label>
+            <textarea 
+              id="pollDescInput" 
+              class="input-text" 
+              placeholder="투표에 대한 설명이나 참여 안내를 입력해 주세요 (선택)" 
+              rows="2"
+              style="padding: 8px 12px; font-size: 0.85rem; resize: vertical;"
+            ></textarea>
+          </div>
+
+          <!-- 투표 선택 방식 (하나만 선택 vs 중복선택) -->
+          <div>
+            <label class="form-label" style="font-size: 0.84rem; font-weight: 700;">투표 선택 방식 *</label>
+            <div style="display: flex; gap: 8px;">
+              <label style="flex: 1; display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #F8FAFC; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
+                <input type="radio" name="modalSelectionType" value="single" checked style="cursor: pointer;"> ⭕ 하나만 선택 (단일)
+              </label>
+              <label style="flex: 1; display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #F8FAFC; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
+                <input type="radio" name="modalSelectionType" value="multiple" style="cursor: pointer;"> ☑️ 중복선택 (복수)
+              </label>
+            </div>
+          </div>
+
+          <!-- 투표할 후보 장소 선택 및 카테고리 일괄 선택 -->
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 4px;">
+              <label class="form-label" style="font-size: 0.84rem; font-weight: 700; margin-bottom: 0;">투표할 후보 장소 선택</label>
+              <div style="display: flex; gap: 4px;">
+                <button type="button" id="pollSelectAllBtn" class="btn btn-outline btn-sm" style="font-size: 0.72rem; padding: 2px 6px;">전체 선택</button>
+                <button type="button" id="pollDeselectAllBtn" class="btn btn-outline btn-sm" style="font-size: 0.72rem; padding: 2px 6px;">전체 해제</button>
+              </div>
+            </div>
+
+            <!-- 카테고리 일괄 선택 칩 버튼들 (식사, 카페 등) - 한 줄로 나열되는 컴팩트 칩 -->
+            <div id="modalCategoryBatchChips" class="modal-category-batch-chips-wrap" style="display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px !important; width: 100% !important; margin-bottom: 8px !important;"></div>
+
+            <div id="pollCandidatesPickerList" style="border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; background: #F8FAFC;">
+              <!-- 체크박스 동적 렌더링 -->
+            </div>
+            <span style="font-size: 0.75rem; color: #94A3B8; margin-top: 4px; display: block;">
+              💡 카테고리 칩을 누르면 같은 카테고리의 장소를 한 번에 선택할 수 있습니다.
+            </span>
+          </div>
+
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <label class="form-label" style="font-size: 0.84rem; font-weight: 700; margin-bottom: 0;">⏰ 자동 마감 시간 설정 (선택)</label>
+              <button type="button" id="clearDeadlineBtn" class="btn btn-outline btn-sm" style="font-size: 0.72rem; padding: 2px 6px;">마감시간 해제</button>
+            </div>
+            <input 
+              type="datetime-local" 
+              id="pollDeadlineInput" 
+              class="input-text" 
+              style="padding: 8px 12px; font-size: 0.85rem;"
+            >
+            <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px;">
+              <button type="button" class="btn btn-outline btn-sm deadline-preset-btn" data-preset="1h" style="font-size: 0.72rem; padding: 3px 6px;">+1시간 후</button>
+              <button type="button" class="btn btn-outline btn-sm deadline-preset-btn" data-preset="3h" style="font-size: 0.72rem; padding: 3px 6px;">+3시간 후</button>
+              <button type="button" class="btn btn-outline btn-sm deadline-preset-btn" data-preset="today-18" style="font-size: 0.72rem; padding: 3px 6px;">오늘 18:00</button>
+              <button type="button" class="btn btn-outline btn-sm deadline-preset-btn" data-preset="today-2359" style="font-size: 0.72rem; padding: 3px 6px;">오늘 23:59</button>
+              <button type="button" class="btn btn-outline btn-sm deadline-preset-btn" data-preset="tomorrow-12" style="font-size: 0.72rem; padding: 3px 6px;">내일 12:00</button>
+            </div>
+            <span style="font-size: 0.76rem; color: #94A3B8; margin-top: 4px; display: block;">
+              💡 설정된 시간이 지나면 투표가 자동으로 마감되어 추가 투표나 변경이 제한됩니다.
+            </span>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 8px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); align-items: center; justify-content: flex-end; width: 100%; box-sizing: border-box;">
+          <button type="button" id="modalDeletePollBtn" class="btn btn-outline" style="color: #DC2626; border-color: #FCA5A5; background: #FEF2F2; font-size: 0.8rem; padding: 6px 12px; display: none; margin-right: auto; flex: 0 0 auto; width: auto; white-space: nowrap;">🗑️ 투표 삭제</button>
+          <button type="button" id="cancelPollModalBtn" class="btn btn-outline" style="flex: 0 0 auto !important; width: auto !important; min-width: 70px !important; padding: 8px 16px !important; min-height: 40px !important; font-weight: 600 !important; white-space: nowrap !important;">취소</button>
+          <button type="button" id="savePollConfigBtn" class="btn btn-primary" style="flex: 0 0 auto !important; width: auto !important; min-width: 140px !important; padding: 8px 18px !important; min-height: 40px !important; font-weight: 700 !important; white-space: nowrap !important;">💾 투표 내용 저장</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- [REQ-V01] 투표 결과 상세 보기 팝업 모달 -->
+    <div id="pollResultModal" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; align-items: center; justify-content: center; z-index: 10050; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);">
+      <div class="modal-content" style="max-width: 440px; width: 92%; max-height: 85vh; overflow-y: auto; padding: 22px; border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.25); background: #FFFFFF; border: 1.5px solid #CBD5E1;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1.5px solid #E2E8F0;">
+          <h3 style="font-size: 1.1rem; font-weight: 800; color: #1E293B; margin: 0; display: flex; align-items: center; gap: 6px;">
+            <span>📊 투표 결과 안내</span>
+          </h3>
+          <button type="button" id="closePollResultModalBtn" style="background: none; border: none; font-size: 1.25rem; cursor: pointer; color: #64748B; padding: 4px;">&times;</button>
+        </div>
+        <div id="pollResultSummaryWrap" style="margin-bottom: 14px;">
+          <!-- 1위 최다 득표 장소 강조 배너 -->
+          <div id="pollResultWinnerBox" style="background: #EEF2FF; border: 1.5px solid #C7D2FE; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;">
+            <div style="font-size: 0.8rem; font-weight: 700; color: #4F46E5; margin-bottom: 2px;">🏆 현재 1위 장소</div>
+            <div id="pollResultWinnerTitle" style="font-size: 1.05rem; font-weight: 800; color: #1E293B;">-</div>
+            <div id="pollResultWinnerMeta" style="font-size: 0.82rem; color: #64748B; margin-top: 2px;">0표 (0%)</div>
+          </div>
+          <!-- 장소별 상세 득표 리스트 -->
+          <div id="pollResultItemsList" style="display: flex; flex-direction: column; gap: 8px;">
+            <!-- JS 동적 렌더링 -->
+          </div>
+        </div>
+        <div style="text-align: right; margin-top: 14px;">
+          <button type="button" id="confirmPollResultModalBtn" class="btn btn-primary" style="width: 100%; padding: 11px; font-weight: 700; font-size: 0.95rem;">확인</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- [REQ-V02] 투표 수정 및 삭제 통합 관리 모달 -->
+    <div id="voteManageModal" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; align-items: center; justify-content: center; z-index: 10050; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);">
+      <div class="modal-content" style="max-width: 400px; width: 90%; padding: 22px; border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.25); background: #FFFFFF; border: 1.5px solid #CBD5E1;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1.5px solid #E2E8F0;">
+          <h3 style="font-size: 1.05rem; font-weight: 800; color: #1E293B; margin: 0; display: flex; align-items: center; gap: 6px;">
+            <span>⚙️ 투표 관리 / 설정</span>
+          </h3>
+          <button type="button" id="closeVoteManageModalBtn" style="background: none; border: none; font-size: 1.25rem; cursor: pointer; color: #64748B; padding: 4px;">&times;</button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <!-- 주최자 전용 관리 옵션들 -->
+          <div id="hostManagePollSection" style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="font-size: 0.8rem; font-weight: 800; color: #475569; display: flex; align-items: center; gap: 4px;">
+              <span>👑 모임 주최자 전용 관리</span>
+            </div>
+            <button type="button" id="hostToggleClosePollActionBtn" class="btn btn-outline" style="width: 100%; padding: 12px; font-weight: 700; color: #1E293B; border-color: #CBD5E1; background: #F8FAFC; text-align: left; display: flex; justify-content: space-between; align-items: center; border-radius: 10px;">
+              <span id="hostToggleClosePollText">🔒 투표 조기 마감하기</span>
+              <span style="font-size: 0.78rem; font-weight: normal; color: #64748B;">마감 상태 전환</span>
+            </button>
+            <button type="button" id="hostEditPollActionBtn" class="btn btn-outline" style="width: 100%; padding: 12px; font-weight: 700; color: #4F46E5; border-color: #C7D2FE; background: #EEF2FF; text-align: left; display: flex; justify-content: space-between; align-items: center; border-radius: 10px;">
+              <span>✏️ 투표 후보 및 설정 수정</span>
+              <span style="font-size: 0.78rem; font-weight: normal; color: #6366F1;">장소 추가/마감 변경</span>
+            </button>
+            <button type="button" id="hostDeletePollActionBtn" class="btn btn-outline" style="width: 100%; padding: 12px; font-weight: 700; color: #991B1B; border-color: #F87171; background: #FFF1F2; text-align: left; display: flex; justify-content: space-between; align-items: center; border-radius: 10px;">
+              <span>🗑️ 이 투표 전체 영구 삭제</span>
+              <span style="font-size: 0.78rem; font-weight: normal; color: #DC2626;">투표방 삭제</span>
+            </button>
+          </div>
+        </div>
+        <div style="margin-top: 14px; text-align: right;">
+          <button type="button" id="cancelVoteManageModalBtn" class="btn btn-sm btn-outline" style="width: 100%; padding: 9px; font-weight: 600;">닫기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 꼭 확인해야 할 소식 진입 안내 팝업 모달 -->
+    <div id="pendingActionNoticeModal" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; align-items: center; justify-content: center; z-index: 10055; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);">
+      <div class="modal-content" style="max-width: 440px; width: 92%; padding: 22px 24px; border-radius: 18px; box-shadow: 0 16px 40px rgba(0,0,0,0.22); background: #FFFFFF; border: 1px solid #E2E8F0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; padding-bottom: 12px; border-bottom: 1.5px solid #F1F5F9;">
+          <h3 style="font-size: 1.12rem; font-weight: 800; color: #0F172A; margin: 0; display: flex; align-items: center; gap: 8px; letter-spacing: -0.02em;">
+            <span style="font-size: 1.2rem;">📢</span>
+            <span>꼭 확인해야 할 소식</span>
+          </h3>
+          <button type="button" id="closePendingNoticeModalBtn" style="background: none; border: none; font-size: 1.35rem; cursor: pointer; color: #94A3B8; padding: 4px; line-height: 1; transition: color 0.15s ease;" aria-label="닫기">&times;</button>
+        </div>
+        <p id="pendingNoticeModalSubDesc" style="font-size: 0.84rem; color: #64748B; margin-top: 4px; margin-bottom: 16px; line-height: 1.45;">
+          모임 참여자들을 위한 최신 진행 현황과 핵심 안내 사항입니다.
+        </p>
+        <div id="pendingNoticeList" style="display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; margin-bottom: 18px; padding-right: 2px;">
+          <!-- 동적 항목 -->
+        </div>
+        <div style="display: flex; gap: 8px; justify-content: center; align-items: center; border-top: 1px solid #F1F5F9; padding-top: 14px;">
+          <button type="button" id="dismissPendingNoticeBtn" class="btn btn-primary" style="width: 100%; min-height: 44px; padding: 10px 22px; font-size: 0.92rem; font-weight: 700; border-radius: 12px; background: #4F46E5; color: #FFFFFF; box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25); cursor: pointer; transition: all 0.15s ease;">
+            확인 완료
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 참여자 닉네임 입력/수정 모달 (필수) -->
+    <div id="guestNicknameModal" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10050; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px);">
+      <div class="modal-content" style="max-width: 380px; width: 90%; padding: 22px; border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.25); background: #FFFFFF; border: 1.5px solid #CBD5E1;">
+        <div class="modal-header">
+          <h3 class="modal-title" id="guestNickModalTitle">참여자 닉네임 설정</h3>
+          <button type="button" class="btn-icon" id="closeGuestNickModalBtn" aria-label="닫기">×</button>
+        </div>
+        <div class="modal-body">
+          <p id="guestNickModalDesc" style="font-size: 0.88rem; color: var(--text-main); margin-bottom: 12px; line-height: 1.5;">
+            올밋 모임방에 오신 것을 환영합니다! 투표를 위해 사용할 <strong>닉네임</strong>을 입력해 주세요.<br>
+            <span style="font-size: 0.78rem; color: #DC2626; font-weight: 600;">* 닉네임은 필수입니다.</span>
+          </p>
+          <div style="margin-bottom: 8px;">
+            <label class="form-label" id="guestNickModalLabel" for="modalGuestNickInput" style="font-size: 0.84rem; font-weight: 700;">내 닉네임 *</label>
+            <input 
+              type="text" 
+              id="modalGuestNickInput" 
+              class="input-text" 
+              placeholder="" 
+              maxlength="20"
+              style="font-size: 0.9rem;"
+            >
+            <div id="modalGuestNickError" style="display: none; color: #DC2626; font-size: 0.76rem; margin-top: 4px;">닉네임을 1자 이상 입력해 주세요.</div>
+          </div>
+        </div>
+        <div class="modal-footer" style="display: flex; gap: 8px; justify-content: flex-end;">
+          <button type="button" id="cancelGuestNickModalBtn" class="btn btn-outline" style="min-width: 70px;">취소</button>
+          <button type="button" id="saveGuestNickModalBtn" class="btn btn-primary" style="min-width: 90px;">확인</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- [REQ-G01] 비회원 게스트 참여 검증 모달 (S-02-G) -->
+    <div id="guestAuthModal" class="modal-backdrop" style="display: none; z-index: 99999; backdrop-filter: blur(8px); background: rgba(15, 23, 42, 0.78);">
+      <div class="modal" style="max-width: 400px; border-radius: 16px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3); border: 1.5px solid var(--border); overflow: hidden; background: white;">
+        <div class="modal-header" style="background: #4F46E5; color: white; border-radius: 0; padding: 18px 20px;">
+          <h3 class="modal-title" style="color: white; font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+            <span>모임방 참여하기</span>
+          </h3>
+        </div>
+        <div class="modal-body" style="padding: 20px;">
+          <p style="font-size: 0.88rem; color: #475569; margin-bottom: 16px; line-height: 1.5;">
+            초대받은 모임에 참여하기 위해 <strong>방 비밀번호(PIN)</strong>와 사용하실 <strong>닉네임</strong>을 입력해 주세요.
+          </p>
+          
+          <div class="form-group" style="margin-bottom: 14px;">
+            <label class="form-label" for="guestAuthPasswordInput" style="font-size: 0.84rem; font-weight: 700; color: #1E293B;">
+              모임 참여 비밀번호 (PIN) *
+            </label>
+            <input 
+              type="text" 
+              id="guestAuthPasswordInput" 
+              class="input-text" 
+              placeholder="숫자 4자리 (예시: 1234)"
+              maxlength="10"
+              style="padding: 10px 12px; font-size: 0.95rem; font-weight: 600; letter-spacing: 2px;"
+            >
+            <span style="font-size: 0.75rem; color: #64748B; margin-top: 4px; display: block;">
+              주최자가 공유한 초대장에 기재된 비밀번호를 입력해 주세요.
+            </span>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 16px;">
+            <label class="form-label" for="guestAuthNicknameInput" style="font-size: 0.84rem; font-weight: 700; color: #1E293B;">
+              참여자 닉네임 (2~10자) *
+            </label>
+            <input 
+              type="text" 
+              id="guestAuthNicknameInput" 
+              class="input-text" 
+              placeholder="모임원들이 알아볼 수 있는 이름"
+              maxlength="10"
+              style="padding: 10px 12px; font-size: 0.95rem;"
+            >
+          </div>
+
+          <div id="guestAuthError" style="display: none; background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; padding: 10px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 14px; font-weight: 600;"></div>
+
+          <button type="button" id="submitGuestAuthBtn" class="btn btn-primary" style="width: 100%; padding: 12px; font-size: 1rem; font-weight: 700; border-radius: 10px; background: #4F46E5;">
+            모임방 참여하기
+          </button>
+
+          <div style="text-align: center; margin-top: 14px;">
+            <a href="/" style="font-size: 0.8rem; color: #64748B; text-decoration: underline;">처음 화면으로 돌아가기</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 토스트 메시지 -->
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <script>
+    window.KAKAO_MAP_KEY = "{{ kakao_map_key }}";
+    window.VITE_KAKAO_MAP_KEY = "{{ vite_kakao_map_key }}";
+    window.NEXT_PUBLIC_KAKAO_MAP_KEY = "{{ next_public_kakao_map_key }}";
+    const MEETING_ID = "{{ meeting_id }}";
+  </script>
+  <script src="/static/js/meeting.js?v={{ cache_buster }}"></script>
+</body>
+</html>

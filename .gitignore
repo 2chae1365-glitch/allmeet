@@ -1,0 +1,27 @@
+# Environment and Secrets
+.env
+Allmeet_key.txt
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env/
+
+# Database & Local Data
+*.db
+*.sqlite3
+allmeet.db
+meetings.db
+app_data.json
+data/
+
+# Temporary / Scratch / Backups
+scratch/
+backup_src_*/
+extracted_*.txt
+response.html
+code_artifact*.md
+CHAEWON.txt
