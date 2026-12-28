@@ -39,6 +39,7 @@ KAKAO_MAP_KEY = (
 )
 
 app = Flask(__name__)
+app.url_map.strict_slashes = False
 app.secret_key = os.environ.get('SECRET_KEY', 'allmeet-secret-key-2026')
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=365)
@@ -636,29 +637,48 @@ def ensure_demo_meeting(force=False):
         save_data(data, DEMO_MEETING_ID)
     return meetings[DEMO_MEETING_ID]
 
-@app.route('/m/<meeting_id>')
+@app.route('/m/<meeting_id>', strict_slashes=False)
+@app.route('/m/<meeting_id>/', strict_slashes=False)
 def meeting_page(meeting_id):
     """S-02 & S-03 장소 조율, 투표 및 확정 화면"""
+    meeting_id = (meeting_id or "").strip()
     if meeting_id == DEMO_MEETING_ID:
         ensure_demo_meeting()
     data = load_data()
     meeting = data.get("meetings", {}).get(meeting_id)
     if not meeting:
+        try:
+            db_meeting = db.get_meeting(meeting_id)
+            if db_meeting:
+                meeting = db_meeting
+        except Exception as e:
+            print(f"[meeting_page] Error querying db for {meeting_id}: {e}")
+    if not meeting:
         return render_template('not_found.html', meeting_id=meeting_id), 404
     return render_template('meeting.html', meeting_id=meeting_id)
 
-@app.route('/room/<meeting_id>')
+@app.route('/room/<meeting_id>', strict_slashes=False)
+@app.route('/room/<meeting_id>/', strict_slashes=False)
 def room_page(meeting_id):
     """딥링크 바이패스: /room/<meeting_id> 진입 시 해당 모임방으로 즉시 직행"""
-    return redirect(url_for('meeting_page', meeting_id=meeting_id))
+    return redirect(url_for('meeting_page', meeting_id=(meeting_id or "").strip()))
 
-@app.route('/m/<meeting_id>/settlement')
+@app.route('/m/<meeting_id>/settlement', strict_slashes=False)
+@app.route('/m/<meeting_id>/settlement/', strict_slashes=False)
 def settlement_page(meeting_id):
     """S-04 비용 정산 화면"""
+    meeting_id = (meeting_id or "").strip()
     if meeting_id == DEMO_MEETING_ID:
         ensure_demo_meeting()
     data = load_data()
     meeting = data.get("meetings", {}).get(meeting_id)
+    if not meeting:
+        try:
+            db_meeting = db.get_meeting(meeting_id)
+            if db_meeting:
+                meeting = db_meeting
+        except Exception as e:
+            print(f"[settlement_page] Error querying db for {meeting_id}: {e}")
     if not meeting:
         return render_template('not_found.html', meeting_id=meeting_id), 404
 
@@ -1010,13 +1030,22 @@ def ensure_meeting_polls(meeting):
 
     return polls
 
-@app.route('/api/meetings/<meeting_id>', methods=['GET'])
+@app.route('/api/meetings/<meeting_id>', methods=['GET'], strict_slashes=False)
+@app.route('/api/meetings/<meeting_id>/', methods=['GET'], strict_slashes=False)
 def get_meeting(meeting_id):
     """모임 정보 조회 API"""
+    meeting_id = (meeting_id or "").strip()
     if meeting_id == DEMO_MEETING_ID:
         ensure_demo_meeting()
     data = load_data()
     meeting = data.get("meetings", {}).get(meeting_id)
+    if not meeting:
+        try:
+            db_meeting = db.get_meeting(meeting_id)
+            if db_meeting:
+                meeting = db_meeting
+        except Exception as e:
+            print(f"[get_meeting] Error querying db for {meeting_id}: {e}")
     if not meeting:
         return jsonify({'success': False, 'message': '존재하지 않는 모임입니다.'}), 404
     
