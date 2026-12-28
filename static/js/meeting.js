@@ -8388,16 +8388,44 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 카카오톡 초대 문구 복사 (PIN 포함)
+  // 카카오톡 초대 문구 복사 (PIN 포함) 및 카카오톡 친구/채팅방 공유 연동
   if (copyKakaoInviteBtn) {
     copyKakaoInviteBtn.addEventListener('click', async () => {
-      const { text } = getFullInviteMessage();
+      const { title, pin, shareUrl, text } = getFullInviteMessage();
+      let copied = false;
       try {
         await navigator.clipboard.writeText(text);
-        showToast('📋 초대 문구와 참여 비밀번호가 복사되었습니다!');
+        copied = true;
       } catch (err) {
-        showToast('문구 복사에 실패했습니다.');
+        console.warn('Clipboard writeText error:', err);
       }
+
+      // 1. 스마트폰/태블릿 및 지원 브라우저: 시스템 네이티브 공유창 (카톡 친구 및 단톡방 리스트 즉시 노출)
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: `[Allmeet] ${title} 모임 초대장 💌`,
+            text: text,
+            url: shareUrl
+          });
+          return;
+        } catch (shareErr) {
+          if (shareErr.name === 'AbortError') return; // 사용자가 창을 닫음
+        }
+      }
+
+      // 2. 모바일 기기인 경우 카카오톡 앱 바로 열기
+      const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      if (isMobile) {
+        showToast('📋 초대 문구가 복사되었습니다! 카카오톡 대화방으로 이동합니다.');
+        setTimeout(() => {
+          window.location.href = 'kakaotalk://';
+        }, 500);
+        return;
+      }
+
+      // 3. PC 환경인 경우 카카오톡 공식 친구/채팅방 공유 팝업 창 연동
+      await executeKakaoShare({ title, pin, shareUrl, text });
     });
   }
 
