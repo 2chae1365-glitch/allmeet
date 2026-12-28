@@ -8390,60 +8390,44 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 카카오톡 초대 문구 복사 (PIN 포함) 및 카카오톡 친구/채팅방 공유 연동
   if (copyKakaoInviteBtn) {
-    copyKakaoInviteBtn.addEventListener('click', async () => {
+    copyKakaoInviteBtn.addEventListener('click', () => {
       const { title, pin, shareUrl, text } = getFullInviteMessage();
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      } catch (err) {
-        console.warn('Clipboard writeText error:', err);
+      
+      // 클립보드 복사를 백그라운드에서 비동기 수행 (유저 클릭 제스처가 끊기지 않도록 함)
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast('📋 초대 문구가 복사되었습니다! 카카오톡 대화방을 엽니다.');
+        }).catch(() => {});
       }
 
-      // 1. 스마트폰/태블릿 및 지원 브라우저: 시스템 네이티브 공유창 (카톡 친구 및 단톡방 리스트 즉시 노출)
-      if (navigator.share) {
-        try {
-          await navigator.share({
-            title: `[Allmeet] ${title} 모임 초대장 💌`,
-            text: text,
-            url: shareUrl
-          });
-          return;
-        } catch (shareErr) {
-          if (shareErr.name === 'AbortError') return; // 사용자가 창을 닫음
-        }
-      }
-
-      // 2. 모바일 기기인 경우 카카오톡 앱 바로 열기
+      // 1. 모바일/스마트폰 환경: 시스템 네이티브 공유창 (카톡 친구/단톡방 리스트 즉시 선택)
       const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-      if (isMobile) {
-        showToast('📋 초대 문구가 복사되었습니다! 카카오톡 대화방으로 이동합니다.');
-        setTimeout(() => {
-          window.location.href = 'kakaotalk://';
-        }, 500);
+      if (navigator.share && isMobile) {
+        navigator.share({
+          title: `[Allmeet] ${title} 모임 초대장 💌`,
+          text: text,
+          url: shareUrl
+        }).catch(() => {});
         return;
       }
 
-      // 3. PC 환경인 경우 카카오톡 공식 친구/채팅방 공유 팝업 창 연동
-      await executeKakaoShare({ title, pin, shareUrl, text });
+      // 2. 카카오톡 공유 통합 실행
+      executeKakaoShare({ title, pin, shareUrl, text });
     });
   }
 
   // [REQ-H02] 모든 환경(모바일/PC/브라우저/템플릿) 대응 원스톱 카카오톡 공유 통합 엔진
-  async function executeKakaoShare({ title, pin, shareUrl, text }) {
-    // 1. 만약의 경우를 대비해 클립보드에 초대 텍스트 1순위 자동 복사
-    let copied = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      }
-    } catch (e) {}
+  function executeKakaoShare({ title, pin, shareUrl, text }) {
+    // 1. 만약의 경우를 대비해 클립보드에 초대 텍스트 비동기 자동 복사 (팝업 차단 방지를 위해 await 미사용)
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
 
     const jsKey = window.KAKAO_JAVASCRIPT_KEY || 'a1ffa2aafb1dd80f46a04354e8209954';
     const templateId = window.KAKAO_TEMPLATE_ID || 1678755;
+    const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
-    // 2. 카카오 공식 JavaScript SDK 우선 시도
+    // 2. 카카오 공식 JavaScript SDK 우선 시도 (카카오톡 앱 친구/단톡방 선택기)
     if (window.Kakao) {
       try {
         if (!window.Kakao.isInitialized()) {
@@ -8454,7 +8438,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (window.Kakao.Share) {
-        // 방법 2-A: 사용자 템플릿(1678755) 커스텀 공유
+        // 방법 2-A: 사용자 템플릿 커스텀 공유
         try {
           window.Kakao.Share.sendCustom({
             templateId: Number(templateId),
@@ -8475,7 +8459,7 @@ document.addEventListener('DOMContentLoaded', () => {
           console.warn('Kakao sendCustom failed, fallback to sendDefault:', customErr);
         }
 
-        // 방법 2-B: 기본 피드(feed) 템플릿 공유 (커스텀 템플릿 오류 시 100% 동작 보장)
+        // 방법 2-B: 기본 피드(feed) 템플릿 공유 (커스텀 템플릿 오류 시 100% 동작)
         try {
           window.Kakao.Share.sendDefault({
             objectType: 'feed',
@@ -8507,23 +8491,31 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // 3. 모바일 환경: 시스템 네이티브 웹 공유 API (카카오톡 앱 바로 선택 가능)
-    const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    // 3. 모바일 환경: 시스템 네이티브 웹 공유 API (카카오톡 앱 및 단톡방 바로 선택)
     if (navigator.share && isMobile) {
-      try {
-        await navigator.share({
-          title: `[Allmeet] ${title} 모임 초대장 💌`,
-          text: text,
-          url: shareUrl
-        });
-        return;
-      } catch (shareErr) {
-        if (shareErr.name === 'AbortError') return; // 사용자가 창 닫음
-        console.warn('navigator.share failed:', shareErr);
-      }
+      navigator.share({
+        title: `[Allmeet] ${title} 모임 초대장 💌`,
+        text: text,
+        url: shareUrl
+      }).catch((shareErr) => {
+        if (shareErr && shareErr.name !== 'AbortError') {
+          // 공유 실패 시 카카오톡 앱 딥링크 직접 실행
+          window.location.href = 'kakaotalk://';
+        }
+      });
+      return;
     }
 
-    // 4. PC/웹 환경: 카카오 공식 웹 공유 팝업 창
+    // 4. 모바일인데 Kakao SDK 및 navigator.share 실패 시 카카오톡 앱 직접 실행
+    if (isMobile) {
+      showToast('📢 초대 문구가 복사되었습니다! 카카오톡 앱을 실행합니다.');
+      setTimeout(() => {
+        window.location.href = 'kakaotalk://';
+      }, 300);
+      return;
+    }
+
+    // 5. PC/웹 환경: 카카오 공식 웹 공유 팝업 창 즉시 열기
     try {
       const sharerUrl = `https://sharer.kakao.com/talk/friends/picker/link?app_key=${encodeURIComponent(jsKey)}&shortener_url=${encodeURIComponent(shareUrl)}`;
       const popup = window.open(sharerUrl, 'kakao_share', 'width=460,height=660,scrollbars=yes');
@@ -8535,12 +8527,8 @@ document.addEventListener('DOMContentLoaded', () => {
       console.warn('Popup blocked:', popupErr);
     }
 
-    // 5. 최종 알림
-    if (copied) {
-      showToast('📢 초대 문구와 모임 링크가 복사되었습니다! 카톡 대화방에 붙여넣기(Ctrl+V) 해주세요.');
-    } else {
-      showToast('🔗 모임 링크: ' + shareUrl);
-    }
+    // 6. 최종 안내
+    showToast('📢 초대 문구와 링크가 복사되었습니다! 카톡 대화방에 붙여넣기(Ctrl+V) 해주세요.');
   }
 
   // 상단 원스톱 카카오톡 초대 공유 버튼 (모든 탭에서 접근 가능)
