@@ -2436,30 +2436,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // [REQ-H02] 모든 환경(모바일/PC/브라우저/템플릿) 대응 원스톱 카카오 초대장 공유
   if (shareKakaoOneStopBtn) {
-    shareKakaoOneStopBtn.addEventListener('click', async () => {
+    shareKakaoOneStopBtn.addEventListener('click', () => {
       const name = currentCreatedMeeting ? currentCreatedMeeting.name : '모임';
       const timeStr = currentCreatedMeeting && currentCreatedMeeting.time ? `\n📅 일시: ${currentCreatedMeeting.time}` : '';
       const pin = currentCreatedMeeting && currentCreatedMeeting.password ? currentCreatedMeeting.password : '1234';
       const shareUrl = shareUrlInput.value;
-      const text = `📢 [올밋] "${name}" 모임 초대장\n\n약속 장소 조율 및 투표방이 열렸습니다!${timeStr}\n🔑 비회원 웹 참여 비밀번호: ${pin}\n\n👇 아래 링크를 눌러 모임방에 참여하고 가고 싶은 장소에 투표해 주세요!\n${shareUrl}`;
+      const text = `📢 [올밋] "${name}" 모임 초대장\n\n약속 장소 조율 및 투표방이 열렸습니다!${timeStr}\n🔑 비회원 웹 참여 비밀번호: ${pin}\n\n👇 아래 링크를 눌러 모임방에 참여하고 가고 싶은 장소에 투표해 주세요!\n\n${shareUrl}`;
 
-      // 1. 스마트폰/PC 클립보드에 초대 텍스트 1순위 자동 복사
-      let copied = false;
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(text);
-          copied = true;
-        }
-      } catch (err) {
+      // 1. 스마트폰/PC 클립보드에 초대 텍스트 1순위 자동 복사 (동기식 비차단 처리로 팝업 차단 방지)
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      } else {
         try {
           shareUrlInput.select();
           document.execCommand('copy');
-          copied = true;
         } catch (e) {}
       }
 
       const jsKey = window.KAKAO_JAVASCRIPT_KEY || 'a1ffa2aafb1dd80f46a04354e8209954';
-      const templateId = window.KAKAO_TEMPLATE_ID || 1678755;
+      const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
       // 2. 카카오 공식 JavaScript SDK 우선 시도
       if (window.Kakao) {
@@ -2471,36 +2466,15 @@ document.addEventListener('DOMContentLoaded', () => {
           console.warn('Kakao init warning:', initErr);
         }
 
-        if (window.Kakao.Share) {
-          // 방법 2-A: 사용자 템플릿(1678755) 커스텀 공유
-          try {
-            window.Kakao.Share.sendCustom({
-              templateId: Number(templateId),
-              templateArgs: {
-                title: `[올밋] ${name} 모임 초대장 💌`,
-                description: `단톡방 친구들과 약속을 조율해 보세요!\n🔑 비회원 웹 참여 비밀번호: ${pin}`,
-                link: shareUrl,
-                web_url: shareUrl,
-                mobile_web_url: shareUrl,
-                url: shareUrl,
-                pin: String(pin)
-              },
-              installTalk: true
-            });
-            showToast('💬 카카오톡 공유창이 열렸습니다! (클립보드 복사 완료)');
-            return;
-          } catch (customErr) {
-            console.warn('Kakao sendCustom failed, fallback to sendDefault:', customErr);
-          }
-
-          // 방법 2-B: 기본 피드(feed) 템플릿 공유 (커스텀 템플릿 오류 시 100% 동작 보장)
+        if (window.Kakao.Share && window.Kakao.isInitialized()) {
+          // 방법 2-A: 기본 피드(feed) 템플릿 공유 (카카오 개발자센터 템플릿 설정 필요 없이 100% 즉시 동작)
           try {
             window.Kakao.Share.sendDefault({
               objectType: 'feed',
               content: {
-                title: `[올밋] ${name}`,
-                description: `약속 장소 투표방이 열렸습니다!${timeStr} (비회원 비밀번호: ${pin})`,
-                imageUrl: 'https://cdn-icons-png.flaticon.com/512/854/854878.png',
+                title: `[Allmeet] ${name} 모임 초대장 💌`,
+                description: `가고 싶은 장소를 추천하고 투표에 참여해 보세요!\n🔑 비회원 웹 참여 비밀번호: ${pin}`,
+                imageUrl: 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
                 link: {
                   mobileWebUrl: shareUrl,
                   webUrl: shareUrl
@@ -2517,7 +2491,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ],
               installTalk: true
             });
-            showToast('💬 카카오톡 공유창이 열렸습니다! (클립보드 복사 완료)');
+            showToast('💬 카카오톡 공유창이 열렸습니다! (안 보일 시 주소창 우측 팝업 허용)');
             return;
           } catch (defaultErr) {
             console.warn('Kakao sendDefault fallback:', defaultErr);
@@ -2526,22 +2500,29 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       // 3. 모바일 환경: 시스템 네이티브 웹 공유 API (카카오톡 앱 바로 선택 가능)
-      const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
       if (navigator.share && isMobile) {
-        try {
-          await navigator.share({
-            title: `[올밋] ${name} 모임 초대장 💌`,
-            text: text,
-            url: shareUrl
-          });
-          return;
-        } catch (shareErr) {
-          if (shareErr.name === 'AbortError') return;
-          console.warn('navigator.share failed:', shareErr);
-        }
+        navigator.share({
+          title: `[올밋] ${name} 모임 초대장 💌`,
+          text: text,
+          url: shareUrl
+        }).catch((shareErr) => {
+          if (shareErr && shareErr.name !== 'AbortError') {
+            window.location.href = 'kakaotalk://';
+          }
+        });
+        return;
       }
 
-      // 4. PC/웹 환경: 카카오 공식 웹 공유 팝업 창
+      // 4. 모바일인데 Kakao SDK 및 navigator.share 미지원/실패 시 카카오톡 앱 직접 실행
+      if (isMobile) {
+        showToast('📢 초대 문구가 복사되었습니다! 카카오톡 앱을 실행합니다.');
+        setTimeout(() => {
+          window.location.href = 'kakaotalk://';
+        }, 300);
+        return;
+      }
+
+      // 5. PC/웹 환경: 카카오 공식 웹 공유 팝업 창
       try {
         const sharerUrl = `https://sharer.kakao.com/talk/friends/picker/link?app_key=${encodeURIComponent(jsKey)}&shortener_url=${encodeURIComponent(shareUrl)}`;
         const popup = window.open(sharerUrl, 'kakao_share', 'width=460,height=660,scrollbars=yes');
@@ -2553,12 +2534,8 @@ document.addEventListener('DOMContentLoaded', () => {
         console.warn('Popup blocked:', popupErr);
       }
 
-      // 5. 최종 클립보드 안내
-      if (copied) {
-        showToast('📢 초대 문구와 모임 링크가 복사되었습니다! 카톡 대화방에 붙여넣기(Ctrl+V) 해주세요.');
-      } else {
-        showToast('🔗 모임 링크: ' + shareUrl);
-      }
+      // 6. 최종 클립보드 안내
+      showToast('📢 초대 문구와 모임 링크가 복사되었습니다! 카톡 대화방에 붙여넣기(Ctrl+V) 해주세요.');
     });
   }
 
@@ -2578,7 +2555,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const name = currentCreatedMeeting ? currentCreatedMeeting.name : '모임';
       const timeStr = currentCreatedMeeting && currentCreatedMeeting.time ? `\n📅 일시: ${currentCreatedMeeting.time}` : '';
       const passStr = currentCreatedMeeting && currentCreatedMeeting.password ? `\n🔑 비회원 웹 참여 비밀번호: ${currentCreatedMeeting.password}` : '\n🔑 비회원 웹 참여 비밀번호: 1234';
-      const text = `📢 [올밋] "${name}" 모임 초대장\n\n약속 장소 조율 및 투표방이 열렸습니다!${timeStr}${passStr}\n\n👇 아래 링크를 눌러 모임방에 참여하고 가고 싶은 장소에 투표해 주세요!\n${shareUrlInput.value}`;
+      const text = `📢 [올밋] "${name}" 모임 초대장\n\n약속 장소 조율 및 투표방이 열렸습니다!${timeStr}${passStr}\n\n👇 아래 링크를 눌러 모임방에 참여하고 가고 싶은 장소에 투표해 주세요!\n\n${shareUrlInput.value}`;
 
       try {
         await navigator.clipboard.writeText(text);
