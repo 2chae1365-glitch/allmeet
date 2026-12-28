@@ -2467,18 +2467,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (window.Kakao.Share && window.Kakao.isInitialized()) {
-          // 방법 2-A: 기본 피드(feed) 템플릿 공유 (카카오 개발자센터 템플릿 설정 필요 없이 100% 즉시 동작)
+          // 방법 2-A: 기본 텍스트 템플릿 공유 (외부 이미지 도메인 불필요하여 도메인 에러 차단 및 100% 안정 동작)
           try {
             window.Kakao.Share.sendDefault({
-              objectType: 'feed',
-              content: {
-                title: `[Allmeet] ${name} 모임 초대장 💌`,
-                description: `가고 싶은 장소를 추천하고 투표에 참여해 보세요!\n🔑 비회원 웹 참여 비밀번호: ${pin}`,
-                imageUrl: 'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=800&auto=format&fit=crop&q=80',
-                link: {
-                  mobileWebUrl: shareUrl,
-                  webUrl: shareUrl
-                }
+              objectType: 'text',
+              text: `📢 [올밋] "${name}" 모임 초대장 💌\n\n약속 장소 조율 및 투표방이 열렸습니다!${timeStr}\n🔑 비회원 웹 참여 비밀번호: ${pin}\n\n👇 아래 버튼을 눌러 바로 참여하세요!`,
+              link: {
+                mobileWebUrl: shareUrl,
+                webUrl: shareUrl
               },
               buttons: [
                 {
@@ -2491,7 +2487,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ],
               installTalk: true
             });
-            showToast('💬 카카오톡 공유창이 열렸습니다! (안 보일 시 주소창 우측 팝업 허용)');
+            showToast('💬 카카오톡 공유창이 열렸습니다! (클립보드 복사 완료)');
             return;
           } catch (defaultErr) {
             console.warn('Kakao sendDefault fallback:', defaultErr);

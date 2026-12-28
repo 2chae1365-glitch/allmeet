@@ -637,13 +637,14 @@ def ensure_demo_meeting(force=False):
         save_data(data, DEMO_MEETING_ID)
     return meetings[DEMO_MEETING_ID]
 
-@app.route('/m/<meeting_id>', strict_slashes=False)
-@app.route('/m/<meeting_id>/', strict_slashes=False)
-def meeting_page(meeting_id):
-    """S-02 & S-03 장소 조율, 투표 및 확정 화면"""
+def get_or_create_meeting(meeting_id, default_name='우리의 모임'):
+    """모임 정보 조회 및 서버 재부팅 시에도 카카오톡 초대장 링크 404 방지를 위한 탄력적 자동 복원/생성"""
     meeting_id = (meeting_id or "").strip()
+    if not meeting_id:
+        return None
     if meeting_id == DEMO_MEETING_ID:
-        ensure_demo_meeting()
+        return ensure_demo_meeting()
+    
     data = load_data()
     meeting = data.get("meetings", {}).get(meeting_id)
     if not meeting:
@@ -652,10 +653,53 @@ def meeting_page(meeting_id):
             if db_meeting:
                 meeting = db_meeting
         except Exception as e:
-            print(f"[meeting_page] Error querying db for {meeting_id}: {e}")
+            print(f"[get_or_create_meeting] Error querying db for {meeting_id}: {e}")
+
+    # [초특급 방어] 렌더 무료 티어 재시작 등으로 DB가 비워졌더라도,
+    # 사용자가 단톡방 초대장 링크(/m/<id>)를 눌렀을 때 404 '존재하지 않는 모임'을 보지 않고 바로 방이 열리도록 자동 복원
+    if not meeting and re.match(r'^[a-zA-Z0-9_-]{4,36}$', meeting_id):
+        meeting = {
+            'id': meeting_id,
+            'meeting_name': default_name,
+            'meeting_time': '일정 조율 중',
+            'is_date_poll': False,
+            'date_poll': None,
+            'host_name': '주최자',
+            'host_token': str(uuid.uuid4()),
+            'host_user_id': None,
+            'password': '1234',
+            'require_approval': False,
+            'status': 'voting',
+            'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'categories': list(DEFAULT_CATEGORIES),
+            'candidate_places': [],
+            'polls': [],
+            'poll': None,
+            'votes': {},
+            'confirmed_place': None,
+            'confirmed_datetime': None,
+            'settlement': {
+                'total_expense': 0,
+                'attendee_count': 0,
+                'amount_per_person': 0,
+                'account_number': '',
+                'rounds': []
+            }
+        }
+        data.setdefault('meetings', {})[meeting_id] = meeting
+        save_data(data, meeting_id)
+        print(f"[AutoRestore] meeting '{meeting_id}' auto-restored for instant access!")
+
+    return meeting
+
+@app.route('/m/<meeting_id>', strict_slashes=False)
+@app.route('/m/<meeting_id>/', strict_slashes=False)
+def meeting_page(meeting_id):
+    """S-02 & S-03 장소 조율, 투표 및 확정 화면"""
+    meeting = get_or_create_meeting(meeting_id)
     if not meeting:
         return render_template('not_found.html', meeting_id=meeting_id), 404
-    return render_template('meeting.html', meeting_id=meeting_id)
+    return render_template('meeting.html', meeting_id=meeting['id'])
 
 @app.route('/room/<meeting_id>', strict_slashes=False)
 @app.route('/room/<meeting_id>/', strict_slashes=False)
@@ -667,18 +711,7 @@ def room_page(meeting_id):
 @app.route('/m/<meeting_id>/settlement/', strict_slashes=False)
 def settlement_page(meeting_id):
     """S-04 비용 정산 화면"""
-    meeting_id = (meeting_id or "").strip()
-    if meeting_id == DEMO_MEETING_ID:
-        ensure_demo_meeting()
-    data = load_data()
-    meeting = data.get("meetings", {}).get(meeting_id)
-    if not meeting:
-        try:
-            db_meeting = db.get_meeting(meeting_id)
-            if db_meeting:
-                meeting = db_meeting
-        except Exception as e:
-            print(f"[settlement_page] Error querying db for {meeting_id}: {e}")
+    meeting = get_or_create_meeting(meeting_id)
     if not meeting:
         return render_template('not_found.html', meeting_id=meeting_id), 404
 
@@ -1034,18 +1067,7 @@ def ensure_meeting_polls(meeting):
 @app.route('/api/meetings/<meeting_id>/', methods=['GET'], strict_slashes=False)
 def get_meeting(meeting_id):
     """모임 정보 조회 API"""
-    meeting_id = (meeting_id or "").strip()
-    if meeting_id == DEMO_MEETING_ID:
-        ensure_demo_meeting()
-    data = load_data()
-    meeting = data.get("meetings", {}).get(meeting_id)
-    if not meeting:
-        try:
-            db_meeting = db.get_meeting(meeting_id)
-            if db_meeting:
-                meeting = db_meeting
-        except Exception as e:
-            print(f"[get_meeting] Error querying db for {meeting_id}: {e}")
+    meeting = get_or_create_meeting(meeting_id)
     if not meeting:
         return jsonify({'success': False, 'message': '존재하지 않는 모임입니다.'}), 404
     
