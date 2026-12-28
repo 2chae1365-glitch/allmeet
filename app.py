@@ -1236,7 +1236,11 @@ def delete_meeting(meeting_id):
     data = load_data()
     meeting = data.get("meetings", {}).get(meeting_id)
     if not meeting:
-        return jsonify({'success': False, 'message': '존재하지 않는 모임입니다.'}), 404
+        try:
+            db.delete_meeting(meeting_id)
+        except Exception:
+            pass
+        return jsonify({'success': True, 'message': '모임이 삭제되었습니다.'})
 
     # 주최자 권한 검증: 헤더, 쿼리 파라미터 또는 JSON 바디에서 host_token 수신
     req = request.get_json(silent=True) or {}

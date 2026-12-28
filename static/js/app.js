@@ -804,16 +804,25 @@ document.addEventListener('DOMContentLoaded', () => {
             },
             body: JSON.stringify({ host_token: token })
           });
-          const data = await res.json();
+          let data = {};
+          try {
+            data = await res.json();
+          } catch (jsonErr) {}
+
+          // 성공했거나 이미 서버에 없는 모임(404)이더라도 로컬 목록에서 무조건 깨끗하게 제거
+          localStorage.removeItem(`host_token_${id}`);
+          removeRecentMeeting(id);
+
           if (res.ok && data.success) {
-            localStorage.removeItem(`host_token_${id}`);
-            removeRecentMeeting(id);
             showToast('모임이 영구적으로 삭제되었습니다.');
           } else {
-            showToast(data.message || '모임 삭제에 실패했습니다.');
+            showToast(data.message || '목록에서 삭제되었습니다.');
           }
         } catch (e) {
-          showToast('모임 삭제 중 오류가 발생했습니다.');
+          // 네트워크 에러 시에도 사용자가 삭제를 원했으므로 로컬 목록에서 우선 제거
+          localStorage.removeItem(`host_token_${id}`);
+          removeRecentMeeting(id);
+          showToast('목록에서 삭제되었습니다.');
         } finally {
           confirmDelModalBtn.disabled = false;
           closeDeleteRecentModal();
