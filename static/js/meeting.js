@@ -8427,7 +8427,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const templateId = window.KAKAO_TEMPLATE_ID || 1678755;
     const isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
-    // 2. 카카오 공식 JavaScript SDK 우선 시도 (카카오톡 앱 친구/단톡방 선택기)
+    // 2. 카카오 공식 JavaScript SDK (기본 피드 템플릿 우선: 별도 템플릿 등록 불필요!)
     if (window.Kakao) {
       try {
         if (!window.Kakao.isInitialized()) {
@@ -8437,29 +8437,8 @@ document.addEventListener('DOMContentLoaded', () => {
         console.warn('Kakao.init warning:', initErr);
       }
 
-      if (window.Kakao.Share) {
-        // 방법 2-A: 사용자 템플릿 커스텀 공유
-        try {
-          window.Kakao.Share.sendCustom({
-            templateId: Number(templateId),
-            templateArgs: {
-              title: `[Allmeet] ${title} 모임 초대장 💌`,
-              description: `단톡방 친구들과 약속을 조율해 보세요!\n🔑 비회원 웹 참여 비밀번호: ${pin}`,
-              link: shareUrl,
-              web_url: shareUrl,
-              mobile_web_url: shareUrl,
-              url: shareUrl,
-              pin: String(pin)
-            },
-            installTalk: true
-          });
-          showToast('💬 카카오톡 공유창이 열렸습니다! (클립보드 복사 완료)');
-          return;
-        } catch (customErr) {
-          console.warn('Kakao sendCustom failed, fallback to sendDefault:', customErr);
-        }
-
-        // 방법 2-B: 기본 피드(feed) 템플릿 공유 (커스텀 템플릿 오류 시 100% 동작)
+      if (window.Kakao.Share && window.Kakao.isInitialized()) {
+        // 방법 2-A: 기본 피드(feed) 템플릿 공유 (카카오 개발자센터 템플릿 설정 필요 없이 100% 즉시 동작)
         try {
           window.Kakao.Share.sendDefault({
             objectType: 'feed',
@@ -8483,10 +8462,31 @@ document.addEventListener('DOMContentLoaded', () => {
             ],
             installTalk: true
           });
-          showToast('💬 카카오톡 공유창이 열렸습니다! (클립보드 복사 완료)');
+          showToast('💬 카카오톡 공유창이 열렸습니다! (안 보일 시 주소창 우측 팝업 허용)');
           return;
         } catch (defaultErr) {
-          console.warn('Kakao sendDefault failed:', defaultErr);
+          console.warn('Kakao sendDefault notice, trying sendCustom:', defaultErr);
+        }
+
+        // 방법 2-B: 등록된 커스텀 템플릿이 있는 경우 커스텀 공유 시도
+        try {
+          window.Kakao.Share.sendCustom({
+            templateId: Number(templateId),
+            templateArgs: {
+              title: `[Allmeet] ${title} 모임 초대장 💌`,
+              description: `단톡방 친구들과 약속을 조율해 보세요!\n🔑 비회원 웹 참여 비밀번호: ${pin}`,
+              link: shareUrl,
+              web_url: shareUrl,
+              mobile_web_url: shareUrl,
+              url: shareUrl,
+              pin: String(pin)
+            },
+            installTalk: true
+          });
+          showToast('💬 카카오톡 공유창이 열렸습니다! (클립보드 복사 완료)');
+          return;
+        } catch (customErr) {
+          console.warn('Kakao sendCustom failed:', customErr);
         }
       }
     }
@@ -8533,16 +8533,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 상단 원스톱 카카오톡 초대 공유 버튼 (모든 탭에서 접근 가능)
   if (oneStopKakaoShareBtn) {
-    oneStopKakaoShareBtn.addEventListener('click', async () => {
+    oneStopKakaoShareBtn.addEventListener('click', () => {
       const { title, pin, shareUrl, text } = getFullInviteMessage();
-      await executeKakaoShare({ title, pin, shareUrl, text });
+      executeKakaoShare({ title, pin, shareUrl, text });
     });
   }
 
   // 시간표 확정 화면에서 카카오톡 공유 버튼
   const kakaoShareConfirmedBtn = document.getElementById('kakaoShareConfirmedBtn');
   if (kakaoShareConfirmedBtn) {
-    kakaoShareConfirmedBtn.addEventListener('click', async () => {
+    kakaoShareConfirmedBtn.addEventListener('click', () => {
       if (!currentMeeting) return;
       const title = currentMeeting.title || currentMeeting.meeting_name || '올밋 모임';
       const pin = currentMeeting.password || '1234';
@@ -8559,7 +8559,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const text = `🎉 [Allmeet] "${title}" 모임 일정이 최종 확정되었습니다!\n${schText ? schText + '\n' : ''}🔗 상세 일정표 확인하기: ${shareUrl}`;
-      await executeKakaoShare({
+      executeKakaoShare({
         title: `${title} (일정 확정 🎉)`,
         pin: pin,
         shareUrl: shareUrl,
