@@ -358,7 +358,10 @@ def kakao_login():
     """공식 카카오 로그인 페이지(REST API)로 리다이렉트"""
     redirect_uri = get_kakao_redirect_uri()
     session['kakao_redirect_uri'] = redirect_uri
-    print(f"🔗 Initiating Kakao OAuth with redirect_uri: {redirect_uri}")
+    next_url = request.args.get('next') or request.args.get('return_to')
+    if next_url and next_url.startswith('/'):
+        session['kakao_redirect_next'] = next_url
+    print(f"🔗 Initiating Kakao OAuth with redirect_uri: {redirect_uri}, next: {next_url}")
     kakao_auth_url = (
         f"https://kauth.kakao.com/oauth/authorize"
         f"?client_id={KAKAO_REST_API_KEY}"
@@ -373,14 +376,26 @@ def kakao_callback():
     code = request.args.get('code')
     error = request.args.get('error')
     error_desc = request.args.get('error_description')
+    next_url = session.pop('kakao_redirect_next', None)
     if error:
         print(f"⚠️ Kakao Callback Error: {error} - {error_desc}")
+        if next_url and next_url.startswith('/'):
+            return redirect(next_url)
         return redirect(url_for('index', auth_error=error_desc or error))
     if code:
         user, err_msg = exchange_kakao_code_for_user(code)
         if user:
             session['user_id'] = user['id']
-            return redirect(url_for('index', login_done=1, kakao_user_id=user['id'], kakao_nick=user['nickname']))
+            if next_url and next_url.startswith('/'):
+                sep = '&' if '?' in next_url else '?'
+                resp = make_response(redirect(f"{next_url}{sep}member_joined=1"))
+                resp.set_cookie('allmeet_user_id', user['id'], max_age=365*86400, httponly=False)
+                return resp
+            resp = make_response(redirect(url_for('index', login_done=1, kakao_user_id=user['id'], kakao_nick=user['nickname'])))
+            resp.set_cookie('allmeet_user_id', user['id'], max_age=365*86400, httponly=False)
+            return resp
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
     return redirect(url_for('index', login_done=1))
 
 @app.route('/api/auth/kakao/config')
@@ -699,7 +714,9 @@ def meeting_page(meeting_id):
     meeting = get_or_create_meeting(meeting_id)
     if not meeting:
         return render_template('not_found.html', meeting_id=meeting_id), 404
-    return render_template('meeting.html', meeting_id=meeting['id'])
+    user_id = session.get('user_id') or request.cookies.get('allmeet_user_id')
+    current_user = db.get_user_by_id(user_id) if user_id else None
+    return render_template('meeting.html', meeting_id=meeting['id'], current_user=current_user)
 
 @app.route('/room/<meeting_id>', strict_slashes=False)
 @app.route('/room/<meeting_id>/', strict_slashes=False)

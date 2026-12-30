@@ -2750,9 +2750,76 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // [REQ-G01] 게스트 입장 검증 모달 열기/닫기 및 핸들러
+  // [REQ-G01] 게스트/회원 입장 검증 모달 열기/닫기 및 핸들러
+  const tabMemberChoiceBtn = document.getElementById('tabMemberChoiceBtn');
+  const tabGuestChoiceBtn = document.getElementById('tabGuestChoiceBtn');
+  const sectionMemberEntry = document.getElementById('sectionMemberEntry');
+  const sectionGuestEntry = document.getElementById('sectionGuestEntry');
+  const memberLoggedInView = document.getElementById('memberLoggedInView');
+  const memberLoggedOutView = document.getElementById('memberLoggedOutView');
+  const memberNickDisplay = document.getElementById('memberNickDisplay');
+  const submitMemberAuthBtn = document.getElementById('submitMemberAuthBtn');
+  const kakaoLoginAndJoinBtn = document.getElementById('kakaoLoginAndJoinBtn');
+  const entryMeetingNameDisplay = document.getElementById('entryMeetingNameDisplay');
+  const entryHostNameDisplay = document.getElementById('entryHostNameDisplay');
+  const entryMeetingTimeDisplay = document.getElementById('entryMeetingTimeDisplay');
+
+  function updateEntryModalMeetingInfo() {
+    if (currentMeeting) {
+      if (entryMeetingNameDisplay) entryMeetingNameDisplay.textContent = currentMeeting.meeting_name || '모임 초대장';
+      if (entryHostNameDisplay) entryHostNameDisplay.textContent = currentMeeting.host_name || '주최자';
+      if (entryMeetingTimeDisplay) entryMeetingTimeDisplay.textContent = currentMeeting.meeting_time || '일정 조율 중';
+    }
+  }
+
+  function switchToMemberTab() {
+    if (tabMemberChoiceBtn) {
+      tabMemberChoiceBtn.style.background = 'white';
+      tabMemberChoiceBtn.style.color = '#4F46E5';
+      tabMemberChoiceBtn.style.fontWeight = '800';
+      tabMemberChoiceBtn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.08)';
+    }
+    if (tabGuestChoiceBtn) {
+      tabGuestChoiceBtn.style.background = 'transparent';
+      tabGuestChoiceBtn.style.color = '#64748B';
+      tabGuestChoiceBtn.style.fontWeight = '700';
+      tabGuestChoiceBtn.style.boxShadow = 'none';
+    }
+    if (sectionMemberEntry) sectionMemberEntry.style.display = 'block';
+    if (sectionGuestEntry) sectionGuestEntry.style.display = 'none';
+  }
+
+  function switchToGuestTab() {
+    if (tabGuestChoiceBtn) {
+      tabGuestChoiceBtn.style.background = 'white';
+      tabGuestChoiceBtn.style.color = '#4F46E5';
+      tabGuestChoiceBtn.style.fontWeight = '800';
+      tabGuestChoiceBtn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.08)';
+    }
+    if (tabMemberChoiceBtn) {
+      tabMemberChoiceBtn.style.background = 'transparent';
+      tabMemberChoiceBtn.style.color = '#64748B';
+      tabMemberChoiceBtn.style.fontWeight = '700';
+      tabMemberChoiceBtn.style.boxShadow = 'none';
+    }
+    if (sectionGuestEntry) sectionGuestEntry.style.display = 'block';
+    if (sectionMemberEntry) sectionMemberEntry.style.display = 'none';
+    setTimeout(() => {
+      if (guestAuthNicknameInput && !guestAuthNicknameInput.value) {
+        guestAuthNicknameInput.focus();
+      } else if (guestAuthPasswordInput) {
+        guestAuthPasswordInput.focus();
+      }
+    }, 100);
+  }
+
+  if (tabMemberChoiceBtn) tabMemberChoiceBtn.addEventListener('click', switchToMemberTab);
+  if (tabGuestChoiceBtn) tabGuestChoiceBtn.addEventListener('click', switchToGuestTab);
+
   function openGuestAuthModal() {
     if (!guestAuthModal) return;
+    updateEntryModalMeetingInfo();
+
     if (guestAuthError) {
       guestAuthError.style.display = 'none';
       guestAuthError.textContent = '';
@@ -2764,24 +2831,68 @@ document.addEventListener('DOMContentLoaded', () => {
       const savedNick = (localStorage.getItem('voter_name') || '').trim();
       guestAuthNicknameInput.value = savedNick;
     }
+
+    // 카카오 로그인 회원 여부 점검
+    const savedKakao = JSON.parse(localStorage.getItem('allmeet_kakao_user') || 'null');
+    if (savedKakao && savedKakao.nickname) {
+      if (memberLoggedInView) memberLoggedInView.style.display = 'block';
+      if (memberLoggedOutView) memberLoggedOutView.style.display = 'none';
+      if (memberNickDisplay) memberNickDisplay.textContent = savedKakao.nickname;
+    } else {
+      if (memberLoggedInView) memberLoggedInView.style.display = 'none';
+      if (memberLoggedOutView) memberLoggedOutView.style.display = 'block';
+    }
+
+    switchToMemberTab();
     guestAuthModal.style.display = 'flex';
-    setTimeout(() => {
-      if (guestAuthPasswordInput) guestAuthPasswordInput.focus();
-    }, 100);
+  }
+
+  // 카카오 회원으로 입장 버튼 클릭
+  if (submitMemberAuthBtn) {
+    submitMemberAuthBtn.addEventListener('click', async () => {
+      const savedKakao = JSON.parse(localStorage.getItem('allmeet_kakao_user') || 'null');
+      const nick = (savedKakao && savedKakao.nickname) ? savedKakao.nickname : '회원';
+      
+      submitMemberAuthBtn.disabled = true;
+      submitMemberAuthBtn.textContent = '입장 중...';
+
+      try {
+        if (savedKakao && savedKakao.id) {
+          await fetch(`/api/meetings/${MEETING_ID}/join_request`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              user_id: savedKakao.id,
+              nickname: nick
+            })
+          });
+        }
+      } catch (err) {}
+
+      localStorage.setItem(`allmeet_verified_${MEETING_ID}`, 'true');
+      localStorage.setItem('voter_name', nick);
+
+      if (guestAuthModal) guestAuthModal.style.display = 'none';
+      showToast(`🎉 "${nick}"님, 카카오 회원으로 입장하셨습니다!`);
+      if (currentMeeting) {
+        renderUI(currentMeeting);
+      }
+    });
+  }
+
+  // 카카오 1초 로그인하고 참여하기 버튼 클릭
+  if (kakaoLoginAndJoinBtn) {
+    kakaoLoginAndJoinBtn.addEventListener('click', () => {
+      kakaoLoginAndJoinBtn.disabled = true;
+      kakaoLoginAndJoinBtn.innerHTML = '⏳ 카카오 연결 중...';
+      showToast('💬 카카오 로그인 페이지로 이동합니다...');
+      window.location.href = `/api/auth/kakao/login?next=/m/${MEETING_ID}`;
+    });
   }
 
   async function handleGuestAuthSubmit() {
     const password = (guestAuthPasswordInput ? guestAuthPasswordInput.value.trim() : '');
     const nickname = (guestAuthNicknameInput ? guestAuthNicknameInput.value.trim() : '');
-
-    if (!password) {
-      if (guestAuthError) {
-        guestAuthError.textContent = '방 비밀번호(PIN)를 입력해 주세요. (예시: 1234)';
-        guestAuthError.style.display = 'block';
-      }
-      if (guestAuthPasswordInput) guestAuthPasswordInput.focus();
-      return;
-    }
 
     if (!nickname || nickname.length < 2 || nickname.length > 10) {
       if (guestAuthError) {
@@ -2789,6 +2900,15 @@ document.addEventListener('DOMContentLoaded', () => {
         guestAuthError.style.display = 'block';
       }
       if (guestAuthNicknameInput) guestAuthNicknameInput.focus();
+      return;
+    }
+
+    if (!password) {
+      if (guestAuthError) {
+        guestAuthError.textContent = '방 비밀번호(PIN)를 입력해 주세요. (기본: 1234)';
+        guestAuthError.style.display = 'block';
+      }
+      if (guestAuthPasswordInput) guestAuthPasswordInput.focus();
       return;
     }
 
@@ -2806,12 +2926,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json();
       if (!res.ok || !data.verified) {
         if (guestAuthError) {
-          guestAuthError.textContent = data.error || '비밀번호가 일치하지 않습니다. 초대장의 비밀번호(예시: 1234)를 확인해 주세요.';
+          guestAuthError.textContent = data.error || '비밀번호가 일치하지 않습니다. 초대장의 비밀번호(기본: 1234)를 확인해 주세요.';
           guestAuthError.style.display = 'block';
         }
         if (submitGuestAuthBtn) {
           submitGuestAuthBtn.disabled = false;
-          submitGuestAuthBtn.textContent = '🚀 모임방 참여하기';
+          submitGuestAuthBtn.textContent = '🚀 비회원으로 모임방 입장하기';
         }
         return;
       }
@@ -2820,24 +2940,8 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem(`allmeet_verified_${MEETING_ID}`, 'true');
       localStorage.setItem('voter_name', nickname);
 
-      // 카카오 로그인 사용자라면 서버 DB 영구 참여자 목록에 등록
-      try {
-        const kakaoUser = JSON.parse(localStorage.getItem('allmeet_kakao_user') || 'null');
-        if (kakaoUser && kakaoUser.id) {
-          await fetch(`/api/meetings/${MEETING_ID}/join_request`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              user_id: kakaoUser.id,
-              nickname: nickname,
-              password: password
-            })
-          });
-        }
-      } catch (err) {}
-
       if (guestAuthModal) guestAuthModal.style.display = 'none';
-      showToast(`🎉 "${nickname}"님, 모임방에 오신 것을 환영합니다!`);
+      showToast(`🎉 "${nickname}"님, 비회원으로 입장하셨습니다!`);
       if (currentMeeting) {
         renderUI(currentMeeting);
       }
@@ -2849,7 +2953,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       if (submitGuestAuthBtn) {
         submitGuestAuthBtn.disabled = false;
-        submitGuestAuthBtn.textContent = '🚀 모임방 참여하기';
+        submitGuestAuthBtn.textContent = '🚀 비회원으로 모임방 입장하기';
       }
     }
   }
@@ -2920,16 +3024,20 @@ document.addEventListener('DOMContentLoaded', () => {
         activeRoleMode = isActuallyHost ? 'host' : 'guest';
       }
 
-      // 2. 모임 입장 검증 여부 결정
-      // 주최자 승인제 삭제: 회원은 한번 링크로 입장하면 그다음부터 모임이 저장되어 제한 없이 그냥 입장 가능
-      const isKakaoMember = Boolean(kakaoUser && kakaoUser.id);
-      const isAlreadySavedMember = Boolean(currentMeeting && currentMeeting.is_member);
-      if (isKakaoMember || isAlreadySavedMember) {
+      // 2. 모임 입장 검증 여부 결정 (회원/비회원 게이트웨이)
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('member_joined') === '1') {
         localStorage.setItem(`allmeet_verified_${MEETING_ID}`, 'true');
+        if (kakaoUser && kakaoUser.nickname) {
+          localStorage.setItem('voter_name', kakaoUser.nickname);
+        }
       }
-      const isGuestVerified = isKakaoMember || isAlreadySavedMember || (localStorage.getItem(`allmeet_verified_${MEETING_ID}`) === 'true');
-      if (!isActuallyHost && !isGuestVerified) {
-        // 호스트가 아니고 아직 입장 검증 안 됨 -> 입장 모달 표출
+
+      const isActuallyHost = Boolean((currentMeeting && currentMeeting.is_host) || hostToken);
+      const isAlreadyVerified = (localStorage.getItem(`allmeet_verified_${MEETING_ID}`) === 'true');
+
+      if (!isActuallyHost && !isAlreadyVerified) {
+        // 호스트가 아니고 아직 모임 입장(회원/비회원) 선택 및 검증을 거치지 않음 -> 게이트웨이 화면 표출
         openGuestAuthModal();
       } else {
         if (guestAuthModal) guestAuthModal.style.display = 'none';

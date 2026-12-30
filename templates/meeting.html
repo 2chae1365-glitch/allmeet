@@ -1359,58 +1359,118 @@
       </div>
     </div>
 
-    <!-- [REQ-G01] 비회원 게스트 참여 검증 모달 (S-02-G) -->
-    <div id="guestAuthModal" class="modal-backdrop" style="display: none; z-index: 99999; backdrop-filter: blur(8px); background: rgba(15, 23, 42, 0.78);">
-      <div class="modal" style="max-width: 400px; border-radius: 16px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3); border: 1.5px solid var(--border); overflow: hidden; background: white;">
-        <div class="modal-header" style="background: #4F46E5; color: white; border-radius: 0; padding: 18px 20px;">
-          <h3 class="modal-title" style="color: white; font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 8px;">
-            <span>모임방 참여하기</span>
+    <!-- [REQ-G01] 모임 참여 입장 게이트웨이 모달 (회원 / 비회원 선택 화면) -->
+    <div id="guestAuthModal" class="modal-backdrop" style="display: none; z-index: 99999; backdrop-filter: blur(8px); background: rgba(15, 23, 42, 0.82);">
+      <div class="modal" style="max-width: 440px; width: 92%; border-radius: 20px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4); border: 1.5px solid var(--border); overflow: hidden; background: white;">
+        
+        <!-- 헤더: 모임 초대 정보 안내 -->
+        <div class="modal-header" style="background: linear-gradient(135deg, #4F46E5 0%, #6366F1 100%); color: white; border-radius: 0; padding: 22px 20px; text-align: center; display: block;">
+          <div style="font-size: 1.8rem; margin-bottom: 6px;">💌</div>
+          <h3 class="modal-title" style="color: white; font-size: 1.25rem; font-weight: 800; margin-bottom: 6px; justify-content: center;">
+            <span id="entryMeetingNameDisplay">모임 초대장</span>
           </h3>
-        </div>
-        <div class="modal-body" style="padding: 20px;">
-          <p style="font-size: 0.88rem; color: #475569; margin-bottom: 16px; line-height: 1.5;">
-            초대받은 모임에 참여하기 위해 <strong>방 비밀번호(PIN)</strong>와 사용하실 <strong>닉네임</strong>을 입력해 주세요.
+          <p id="entryMeetingSubtitle" style="font-size: 0.84rem; color: #E0E7FF; margin: 0; line-height: 1.4;">
+            약속 장소 조율 및 투표에 참여해 보세요!
           </p>
-          
-          <div class="form-group" style="margin-bottom: 14px;">
-            <label class="form-label" for="guestAuthPasswordInput" style="font-size: 0.84rem; font-weight: 700; color: #1E293B;">
-              모임 참여 비밀번호 (PIN) *
-            </label>
-            <input 
-              type="text" 
-              id="guestAuthPasswordInput" 
-              class="input-text" 
-              placeholder="숫자 4자리 (예시: 1234)"
-              maxlength="10"
-              style="padding: 10px 12px; font-size: 0.95rem; font-weight: 600; letter-spacing: 2px;"
-            >
-            <span style="font-size: 0.75rem; color: #64748B; margin-top: 4px; display: block;">
-              주최자가 공유한 초대장에 기재된 비밀번호를 입력해 주세요.
-            </span>
+        </div>
+
+        <div class="modal-body" style="padding: 22px 20px;">
+          <!-- 모임 기본 요약 배지 -->
+          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; padding: 10px 14px; margin-bottom: 18px; display: flex; justify-content: space-around; font-size: 0.82rem; color: #475569;">
+            <div>👑 주최자: <strong id="entryHostNameDisplay" style="color: #1E293B;">주최자</strong></div>
+            <div style="color: #CBD5E1;">|</div>
+            <div>📅 일시: <strong id="entryMeetingTimeDisplay" style="color: #1E293B;">일정 조율 중</strong></div>
           </div>
 
-          <div class="form-group" style="margin-bottom: 16px;">
-            <label class="form-label" for="guestAuthNicknameInput" style="font-size: 0.84rem; font-weight: 700; color: #1E293B;">
-              참여자 닉네임 (2~10자) *
-            </label>
-            <input 
-              type="text" 
-              id="guestAuthNicknameInput" 
-              class="input-text" 
-              placeholder="모임원들이 알아볼 수 있는 이름"
-              maxlength="10"
-              style="padding: 10px 12px; font-size: 0.95rem;"
-            >
+          <!-- 참여 방식 탭 선택: 회원 vs 비회원 -->
+          <div style="display: flex; gap: 8px; margin-bottom: 18px; background: #F1F5F9; padding: 4px; border-radius: 12px;">
+            <button type="button" id="tabMemberChoiceBtn" style="flex: 1; padding: 10px 8px; font-size: 0.88rem; font-weight: 800; border: none; border-radius: 10px; cursor: pointer; background: white; color: #4F46E5; box-shadow: 0 2px 4px rgba(0,0,0,0.08); transition: all 0.2s;">
+              🟡 카카오 회원 참여
+            </button>
+            <button type="button" id="tabGuestChoiceBtn" style="flex: 1; padding: 10px 8px; font-size: 0.88rem; font-weight: 700; border: none; border-radius: 10px; cursor: pointer; background: transparent; color: #64748B; transition: all 0.2s;">
+              ⚪ 비회원 게스트 참여
+            </button>
           </div>
 
-          <div id="guestAuthError" style="display: none; background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; padding: 10px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 14px; font-weight: 600;"></div>
+          <!-- 1. 회원 참여 섹션 -->
+          <div id="sectionMemberEntry" style="display: block;">
+            <!-- 이미 카카오 로그인 되어 있는 경우 -->
+            <div id="memberLoggedInView" style="display: none; text-align: center; padding: 8px 0 14px;">
+              <div style="width: 52px; height: 52px; border-radius: 50%; background: #FEF08A; color: #854D0E; font-size: 1.5rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 10px; font-weight: 800;">
+                👋
+              </div>
+              <div style="font-size: 0.95rem; font-weight: 700; color: #1E293B; margin-bottom: 4px;">
+                <span id="memberNickDisplay" style="color: #4F46E5;">회원</span>님, 환영합니다!
+              </div>
+              <p style="font-size: 0.82rem; color: #64748B; margin-bottom: 16px;">
+                카카오 계정으로 내 모임에 자동 등록하고 바로 입장합니다.
+              </p>
+              <button type="button" id="submitMemberAuthBtn" class="btn" style="width: 100%; padding: 13px; font-size: 0.96rem; font-weight: 800; border-radius: 12px; background: #4F46E5; color: white; border: none; cursor: pointer; box-shadow: 0 2px 8px rgba(79, 70, 229, 0.3);">
+                👉 회원으로 모임방 입장하기
+              </button>
+            </div>
 
-          <button type="button" id="submitGuestAuthBtn" class="btn btn-primary" style="width: 100%; padding: 12px; font-size: 1rem; font-weight: 700; border-radius: 10px; background: #4F46E5;">
-            모임방 참여하기
-          </button>
+            <!-- 아직 카카오 로그인 안 되어 있는 경우 -->
+            <div id="memberLoggedOutView" style="text-align: center; padding: 6px 0 10px;">
+              <p style="font-size: 0.86rem; color: #475569; margin-bottom: 14px; line-height: 1.5;">
+                카카오 계정으로 1초 로그인하면 <strong>내 모임에 자동 보관</strong>되어<br>언제든 간편하게 재방문하고 투표할 수 있습니다.
+              </p>
+              <button type="button" id="kakaoLoginAndJoinBtn" class="btn" style="width: 100%; padding: 13px; font-size: 0.95rem; font-weight: 800; border-radius: 12px; background: #FEE500; color: #191919; border: 1px solid #FEE500; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.08);">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="#000000"><path d="M12 3C6.477 3 2 6.477 2 10.767c0 2.723 1.776 5.12 4.475 6.488l-.916 3.398c-.08.297.234.542.493.385l4.088-2.483c.614.072 1.242.112 1.86.112 5.523 0 10-3.477 10-7.767S17.523 3 12 3z"/></svg>
+                카카오로 1초 로그인하고 참여하기
+              </button>
+              <div style="margin-top: 14px; font-size: 0.78rem; color: #94A3B8;">
+                로그인 없이 참여를 원하시면 상단 <strong>[비회원 게스트 참여]</strong>를 눌러주세요.
+              </div>
+            </div>
+          </div>
 
-          <div style="text-align: center; margin-top: 14px;">
-            <a href="/" style="font-size: 0.8rem; color: #64748B; text-decoration: underline;">처음 화면으로 돌아가기</a>
+          <!-- 2. 비회원 참여 섹션 -->
+          <div id="sectionGuestEntry" style="display: none;">
+            <p style="font-size: 0.84rem; color: #64748B; margin-bottom: 14px; line-height: 1.4;">
+              로그인 없이 닉네임과 초대장에 적힌 방 비밀번호를 입력하고 빠르게 입장합니다.
+            </p>
+
+            <div class="form-group" style="margin-bottom: 12px;">
+              <label class="form-label" for="guestAuthNicknameInput" style="font-size: 0.84rem; font-weight: 700; color: #1E293B;">
+                참여자 닉네임 (2~10자) *
+              </label>
+              <input 
+                type="text" 
+                id="guestAuthNicknameInput" 
+                class="input-text" 
+                placeholder="모임원들이 알아볼 수 있는 내 이름"
+                maxlength="10"
+                style="padding: 10px 12px; font-size: 0.92rem;"
+              >
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+              <label class="form-label" for="guestAuthPasswordInput" style="font-size: 0.84rem; font-weight: 700; color: #1E293B;">
+                모임 참여 비밀번호 (PIN) *
+              </label>
+              <input 
+                type="text" 
+                id="guestAuthPasswordInput" 
+                class="input-text" 
+                placeholder="숫자 4자리 (기본: 1234)"
+                maxlength="10"
+                style="padding: 10px 12px; font-size: 0.92rem; font-weight: 600; letter-spacing: 2px;"
+              >
+              <span style="font-size: 0.74rem; color: #64748B; margin-top: 4px; display: block;">
+                초대장에 적힌 비밀번호(기본 1234)를 입력하세요.
+              </span>
+            </div>
+
+            <div id="guestAuthError" style="display: none; background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; padding: 10px 12px; border-radius: 8px; font-size: 0.82rem; margin-bottom: 14px; font-weight: 600;"></div>
+
+            <button type="button" id="submitGuestAuthBtn" class="btn btn-primary" style="width: 100%; padding: 12px; font-size: 0.96rem; font-weight: 700; border-radius: 10px; background: #4F46E5;">
+              🚀 비회원으로 모임방 입장하기
+            </button>
+          </div>
+
+          <div style="text-align: center; margin-top: 16px;">
+            <a href="/" style="font-size: 0.8rem; color: #94A3B8; text-decoration: underline;">처음 화면으로 돌아가기</a>
           </div>
         </div>
       </div>
